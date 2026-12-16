@@ -1,0 +1,107 @@
+import { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { ClipboardCheck, Clock, KeyRound, ShieldAlert, Play, RotateCw, Eye, CalendarClock } from 'lucide-react';
+import { post, fmtDate, fmtNum } from '../api';
+import { useApi } from '../ui/useApi';
+import { Badge, Empty, ErrorBox, Field, Modal, PageHeader, PageLoading, Spinner } from '../ui/kit';
+import { useToast } from '../ui/toast';
+import { askNotificationPermission, initAudio } from '../lib/alarm';
+
+const PHASE_TONE: Record<string, any> = { scheduled: 'amber', ongoing: 'emerald', ended: 'slate', published: 'violet' };
+const SUBMIT_LABEL: Record<string, string> = { manual: 'Tự nộp', timeout: 'Hết giờ', violation: 'Khóa do vi phạm', teacher: 'Giáo viên thu bài' };
+
+export function ProctorRules({ lockPenalty = 0.5 }: { lockPenalty?: number }) {
+  return (
+    <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+      <div className="mb-2 flex items-center gap-2 font-semibold"><ShieldAlert className="h-4 w-4" /> Quy chế giám sát phòng thi</div>
+      <ul className="list-disc space-y-1 pl-5">
+        <li>Hệ thống ghi nhận khi bạn rời khỏi trang thi (chuyển tab, thu nhỏ trình duyệt, chuyển sang ứng dụng khác). Mỗi lần rời trang liên tục được tính là <b>một lần vi phạm</b>.</li>
+        <li><b>Lần 1:</b> cảnh báo, chưa trừ điểm.</li>
+        <li><b>Lần 2:</b> trừ 20% tổng số điểm bài thi.</li>
+        <li><b>Lần 3:</b> trừ 50% tổng số điểm bài thi (cảnh báo nghiêm trọng).</li>
+        <li><b>Lần 4:</b> bài thi tự động nộp và bị khóa, không thể vào lại; phần đã làm vẫn được chấm và giữ mức trừ {fmtNum(lockPenalty * 100, 0)}%.</li>
+        <li>Mức trừ không cộng dồn: Điểm cuối cùng = Điểm bài làm × (1 − tỷ lệ trừ).</li>
+        <li>Tải lại trang hoặc mất mạng ngắn <b>không</b> tự động bị coi là vi phạm. Bài làm được lưu tự động trên máy chủ.</li>
+      </ul>
+      <div className="mt-2 text-xs">Hệ thống không sử dụng webcam, microphone hay ghi màn hình. Đây chỉ là công cụ hỗ trợ giám sát; giáo viên là người xem xét và quyết định cuối cùng.</div>
+    </div>
+  );
+}
+
+export default function Exams() {
+  const nav = useNavigate();
+  const toast = useToast();
+  const { data, error, loading, reload } = useApi<any[]>('/exams/available');
+  const [starting, setStarting] = useState<any>(null);
+  const [code, setCode] = useState('');
+  const [accept, setAccept] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const begin = async () => {
+    initAudio();
+    if (starting.proctoring_enabled) await askNotificationPermission();
+    setBusy(true);
+    try {
+      const r = await post(`/exams/${starting.id}/start`, { accessCode: code, acceptRules: accept });
+      nav(`/exam/${r.attemptId}`);
+    } catch (e: any) { toast(e.message, 'error'); } finally { setBusy(false); }
+  };
+
+  return (
+    <div>
+      <PageHeader title="Bài kiểm tra" desc="Các bài kiểm tra giáo viên đã giao cho lớp của bạn." actions={<button className="btn-outline btn-sm" onClick={reload}><RotateCw className="h-4 w-4" /> Làm mới</button>} />
+      {loading ? <PageLoading /> : error ? <ErrorBox error={error} onRetry={reload} /> : !data!.length ? <Empty text="Hiện chưa có bài kiểm tra nào được giao cho lớp của bạn." icon={<ClipboardCheck className="h-8 w-8" />} /> : (
+        <div className="grid gap-4 lg:grid-cols-2">
+          {data!.map((e) => (
+            <div key={e.id} className="card flex flex-col p-5">
+              <div className="flex items-start justify-between gap-3">
+                <div><div className="text-lg font-semibold">{e.title}</div><div className="text-xs text-slate-500">{e.kind_label}</div></div>
+                <Badge tone={PHASE_TONE[e.phase]}>{e.phase_label}</Badge>
+              </div>
+              {e.description && <p className="mt-2 text-sm text-slate-600">{e.description}</p>}
+              <div className="mt-3 grid grid-cols-2 gap-2 text-sm text-slate-600">
+                <div className="flex items-center gap-1.5"><Clock className="h-4 w-4 text-slate-400" /> {e.duration_minutes} phút · {fmtNum(e.total_points)} điểm</div>
+                <div className="flex items-center gap-1.5"><RotateCw className="h-4 w-4 text-slate-400" /> Còn {e.remaining} lượt làm</div>
+                <div className="flex items-center gap-1.5"><CalendarClock className="h-4 w-4 text-slate-400" /> Mở: {fmtDate(e.open_at)}</div>
+                <div className="flex items-center gap-1.5"><CalendarClock className="h-4 w-4 text-slate-400" /> Đóng: {fmtDate(e.close_at)}</div>
+                {e.need_code && <div className="flex items-center gap-1.5"><KeyRound className="h-4 w-4 text-slate-400" /> Cần mã truy cập</div>}
+                {e.proctoring_enabled && <div className="flex items-center gap-1.5 text-amber-700"><ShieldAlert className="h-4 w-4" /> Có giám sát rời trang</div>}
+              </div>
+              {e.attempts.length > 0 && (
+                <div className="mt-3 rounded-lg bg-slate-50 p-3 text-sm">
+                  {e.attempts.map((a: any) => (
+                    <div key={a.id} className="flex items-center justify-between py-1">
+                      <span>Lượt {a.attempt_no} · Mã đề {a.variant_code} · {a.status === 'in_progress' ? 'Đang làm' : SUBMIT_LABEL[a.submit_type] || 'Đã nộp'}{a.violation_count ? ` · ${a.violation_count} vi phạm` : ''}</span>
+                      <span className="flex items-center gap-2">
+                        {a.final_score !== null && a.final_score !== undefined && <b className="text-brand-700">{fmtNum(a.final_score)} điểm</b>}
+                        {a.status !== 'in_progress' && (e.results_published || e.show_score_after_submit) && <Link className="text-brand-600 hover:underline" to={`/app/exams/review/${a.id}`}><Eye className="inline h-4 w-4" /> Xem</Link>}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div className="mt-4 flex justify-end">
+                {e.active_attempt_id ? <button className="btn-teal" onClick={() => { initAudio(); nav(`/exam/${e.active_attempt_id}`); }}><Play className="h-4 w-4" /> Tiếp tục làm bài</button>
+                  : e.phase === 'ongoing' && e.remaining > 0 ? <button className="btn-primary" onClick={() => { setStarting(e); setCode(''); setAccept(false); }}><Play className="h-4 w-4" /> Bắt đầu làm bài</button>
+                  : <button className="btn-outline" disabled>{e.phase === 'scheduled' ? 'Chưa đến giờ làm bài' : e.remaining <= 0 ? 'Đã hết lượt làm bài' : 'Đã đóng'}</button>}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      <Modal open={!!starting} onClose={() => setStarting(null)} title={starting?.title} width="max-w-xl"
+        footer={<><button className="btn-outline" onClick={() => setStarting(null)}>Hủy</button><button className="btn-primary" disabled={busy || (starting?.proctoring_enabled && !accept) || (starting?.need_code && !code.trim())} onClick={begin}>{busy && <Spinner />} Vào phòng thi</button></>}>
+        {starting && (
+          <div className="space-y-4 text-sm">
+            <div className="rounded-lg bg-brand-50 p-3 text-brand-900">Thời gian làm bài <b>{starting.duration_minutes} phút</b>, tính từ lúc bấm "Vào phòng thi" (không vượt quá giờ đóng đề). Đề được tạo riêng cho bạn và không thay đổi khi tải lại trang.</div>
+            {starting.need_code && <Field label="Mã truy cập"><input className="input" autoFocus value={code} onChange={(e) => setCode(e.target.value)} placeholder="Nhập mã giáo viên cung cấp" /></Field>}
+            {starting.proctoring_enabled && <>
+              <ProctorRules />
+              <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={accept} onChange={(e) => setAccept(e.target.checked)} /> <span>Tôi đã đọc và đồng ý tuân thủ quy chế giám sát. Tôi cho phép trình duyệt phát âm thanh và hiển thị thông báo cảnh báo.</span></label>
+            </>}
+          </div>
+        )}
+      </Modal>
+    </div>
+  );
+}
