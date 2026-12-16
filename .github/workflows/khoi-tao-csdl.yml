@@ -1,0 +1,48 @@
+# Khởi tạo / cập nhật CSDL quản lí trên Supabase mà không cần cài Node.js trên máy.
+# Cần 2 secret trong Settings → Secrets and variables → Actions:
+#   DATABASE_URL            chuỗi Transaction pooler của Supabase (cổng 6543)
+#   ADMIN_INITIAL_PASSWORD  mật khẩu quản trị ban đầu (≥ 10 kí tự, có chữ và số)
+# Chạy: tab Actions → "Khởi tạo CSDL" → Run workflow.
+name: Khởi tạo CSDL
+
+on:
+  workflow_dispatch:
+    inputs:
+      admin_username:
+        description: 'Tên đăng nhập giáo viên (phải trùng ADMIN_USERNAME trên Vercel)'
+        required: true
+        default: 'giaovien'
+      setup_admin:
+        description: 'Tạo/đặt lại mật khẩu tài khoản quản trị'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  init:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Kiểm tra secret
+        run: |
+          if [ -z "$DATABASE_URL" ]; then echo "::error::Chưa khai báo secret DATABASE_URL"; exit 1; fi
+      - name: Tạo bảng (migration)
+        run: npm run db:migrate
+      - name: Nạp nội dung (câu hỏi, 20 CSDL, 300 bài SQL)
+        run: npm run db:seed
+      - name: Tạo/đặt lại tài khoản quản trị
+        if: ${{ inputs.setup_admin }}
+        env:
+          ADMIN_USERNAME: ${{ inputs.admin_username }}
+          ADMIN_INITIAL_PASSWORD: ${{ secrets.ADMIN_INITIAL_PASSWORD }}
+        run: npm run setup:admin

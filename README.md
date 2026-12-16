@@ -78,6 +78,7 @@ Mở `http://localhost:5173`, bấm **Quản trị** để đăng nhập giáo v
 1. Tạo project tại https://supabase.com (chọn vùng gần Việt Nam, ví dụ Singapore).
 2. **Project Settings → Database → Connection string**, chọn **Transaction pooler** (cổng **6543**), sao chép chuỗi, thay mật khẩu CSDL → đó là `DATABASE_URL`.
 3. Trên máy cá nhân, đặt `DATABASE_URL` này vào `.env`, rồi chạy `npm run db:migrate`, `npm run db:seed`, `npm run setup:admin`.
+   *Không cài Node.js trên máy?* Dùng GitHub Actions: trong kho GitHub vào **Settings → Secrets and variables → Actions**, thêm secret `DATABASE_URL` và `ADMIN_INITIAL_PASSWORD`, rồi vào tab **Actions → Khởi tạo CSDL → Run workflow** (nhập tên đăng nhập giáo viên). Quy trình sẽ tạo bảng, nạp nội dung và tạo tài khoản quản trị. Chạy lại an toàn.
    *Cách khác cho bước tạo bảng:* mở **SQL Editor** của Supabase, dán nội dung `supabase/migrations/0001_init.sql` và chạy (sau đó vẫn cần `npm run db:seed` và `npm run setup:admin` từ máy cá nhân).
 4. Bảo mật: migration bật **Row Level Security** cho mọi bảng và **không** tạo chính sách nào, đồng thời thu hồi quyền của vai trò `anon`/`authenticated`. Nghĩa là khóa API công khai của Supabase không đọc được dữ liệu; chỉ máy chủ của ứng dụng (kết nối bằng `DATABASE_URL`) truy cập được. **Không** đưa `DATABASE_URL` hay khóa `service_role` vào mã giao diện.
 
