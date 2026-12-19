@@ -9,6 +9,24 @@ const KINDS = ['regular', 'midterm', 'final', 'mock', 'practical'];
 const SUBMIT_LABEL: Record<string, string> = { manual: 'Tự nộp', timeout: 'Hết giờ', violation: 'Vi phạm lần 4', teacher: 'Giáo viên thu bài' };
 const ATT_STATUS: Record<string, string> = { in_progress: 'Đang làm', submitted: 'Đã nộp', locked: 'Bị khóa (vi phạm)' };
 
+/** Giờ mở/đóng riêng của từng lớp: { [classId]: { open_at, close_at } }; để trống = dùng giờ chung. */
+function parseClassTimes(v: any) {
+  const out = new Map<number, { open_at: Date | null; close_at: Date | null }>();
+  if (!v || typeof v !== 'object') return out;
+  for (const [k, t] of Object.entries<any>(v)) {
+    const id = Number(k); if (!Number.isInteger(id) || id <= 0 || !t) continue;
+    const o = t.open_at ? new Date(t.open_at) : null, c = t.close_at ? new Date(t.close_at) : null;
+    if ((o && isNaN(+o)) || (c && isNaN(+c))) throw new HttpError(400, 'Giờ mở/đóng của lớp không hợp lệ.');
+    if (o && c && c <= o) throw new HttpError(400, 'Giờ đóng đề của mỗi lớp phải sau giờ mở đề.');
+    if (o || c) out.set(id, { open_at: o, close_at: c });
+  }
+  return out;
+}
+async function saveClasses(tx: any, examId: string, classIds: number[], times: Map<number, { open_at: Date | null; close_at: Date | null }>) {
+  await tx`delete from exam_classes where exam_id = ${examId}`;
+  for (const c of classIds) { const t = times.get(c); await tx`insert into exam_classes(exam_id, class_id, open_at, close_at) values (${examId}, ${c}, ${t?.open_at ?? null}, ${t?.close_at ?? null})`; }
+}
+
 function parseExam(b: any) {
   const openAt = b.open_at ? new Date(b.open_at) : null;
   const closeAt = b.close_at ? new Date(b.close_at) : null;
@@ -26,6 +44,7 @@ function parseExam(b: any) {
       total_points: num(b.total_points, 'Tổng điểm', { min: 0.5, max: 1000, def: 10 }),
     },
     classIds: (Array.isArray(b.class_ids) ? b.class_ids : []).map(Number).filter((x: number) => Number.isInteger(x) && x > 0),
+    classTimes: parseClassTimes(b.class_times),
     cfg: {
       matrix: normalizeMatrix(c.matrix),
       mcq_points: num(c.mcq_points, 'Điểm trắc nghiệm', { min: 0, max: 1000, def: 0 }), tf_points: num(c.tf_points, 'Điểm đúng/sai', { min: 0, max: 1000, def: 0 }), sql_points: num(c.sql_points, 'Điểm SQL', { min: 0, max: 1000, def: 0 }),
@@ -38,16 +57,28 @@ function parseExam(b: any) {
   };
 }
 
+/** Khung giờ tổng của đề = từ giờ mở sớm nhất đến giờ đóng muộn nhất trong các lớp. */
+function windowOf(e: any, cls: any[]) {
+  if (!cls.length) return e;
+  const opens = cls.map((c) => c.open_at || e.open_at), closes = cls.map((c) => c.close_at || e.close_at);
+  return { ...e, open_at: opens.some((x) => !x) ? null : new Date(Math.min(...opens.map((x) => +new Date(x)))), close_at: closes.some((x) => !x) ? null : new Date(Math.max(...closes.map((x) => +new Date(x)))) };
+}
+
 async function loadExam(id: string) {
   const [e] = await db()`select e.*, row_to_json(c) as config from exams e join exam_configs c on c.exam_id = e.id where e.id = ${id}`;
   if (!e) throw new HttpError(404, 'Không tìm thấy bài kiểm tra.');
-  e.class_ids = (await db()`select class_id from exam_classes where exam_id = ${id}`).map((r) => r.class_id);
-  e.phase = examPhase(e); e.phase_label = PHASE_LABEL[e.phase];
+  const cls = await db()`select class_id, open_at, close_at from exam_classes where exam_id = ${id}`;
+  e.class_ids = cls.map((r) => r.class_id);
+  e.class_times = Object.fromEntries(cls.filter((r) => r.open_at || r.close_at).map((r) => [r.class_id, { open_at: r.open_at, close_at: r.close_at }]));
+  e.phase = examPhase(windowOf(e, cls)); e.phase_label = PHASE_LABEL[e.phase];
   return e;
 }
 
 route('GET', '/admin/exams', 'admin', async () => {
-  const rows = await db()`select e.id, e.title, e.kind, e.status, e.results_published, e.open_at, e.close_at, e.duration_minutes, e.total_points, e.created_at,
+  const rows = await db()`select e.id, e.title, e.kind, e.status, e.results_published, e.duration_minutes, e.total_points, e.created_at,
+      coalesce((select min(coalesce(ec.open_at, e.open_at)) from exam_classes ec where ec.exam_id = e.id), e.open_at) as open_at,
+      coalesce((select max(coalesce(ec.close_at, e.close_at)) from exam_classes ec where ec.exam_id = e.id), e.close_at) as close_at,
+      (select count(*)::int from exam_classes ec where ec.exam_id = e.id and (ec.open_at is not null or ec.close_at is not null)) as custom_classes,
       (select string_agg(c.name, ', ' order by c.name) from exam_classes ec join classes c on c.id = ec.class_id where ec.exam_id = e.id) as classes,
       (select count(*)::int from exam_attempts a where a.exam_id = e.id) as attempts,
       (select count(*)::int from exam_attempts a where a.exam_id = e.id and a.status = 'in_progress') as in_progress
@@ -62,7 +93,7 @@ route('POST', '/admin/exams', 'admin', async (ctx) => {
   const id = await db().begin(async (tx) => {
     const [e] = await tx`insert into exams ${tx({ ...p.exam, created_by: ctx.user!.id })} returning id`;
     await tx`insert into exam_configs ${tx({ exam_id: e.id, ...p.cfg, matrix: tx.json(p.cfg.matrix as any) } as any)}`;
-    for (const c of p.classIds) await tx`insert into exam_classes(exam_id, class_id) values (${e.id}, ${c})`;
+    await saveClasses(tx, e.id, p.classIds, p.classTimes);
     return e.id;
   });
   await logActivity(ctx, 'exam.create', p.exam.title);
@@ -83,8 +114,7 @@ route('PUT', '/admin/exams/:id', 'admin', async (ctx) => {
       await tx`update exams set title = ${title}, description = ${description}, open_at = ${open_at}, close_at = ${close_at}, access_code = ${access_code}, max_attempts = ${max_attempts}, updated_at = now() where id = ${id}`;
       await tx`update exam_configs set proctoring_enabled = ${p.cfg.proctoring_enabled}, show_score_after_submit = ${p.cfg.show_score_after_submit}, show_answers_after_publish = ${p.cfg.show_answers_after_publish} where exam_id = ${id}`;
     }
-    await tx`delete from exam_classes where exam_id = ${id}`;
-    for (const c of p.classIds) await tx`insert into exam_classes(exam_id, class_id) values (${id}, ${c})`;
+    await saveClasses(tx, id, p.classIds, p.classTimes);
   });
   await logActivity(ctx, 'exam.update', p.exam.title, { released: cur.status !== 'draft' });
   return { ok: true, limited: cur.status !== 'draft' };
@@ -108,7 +138,7 @@ route('POST', '/admin/exams/:id/duplicate', 'admin', async (ctx) => {
       values (${e.title + ' (bản sao)'}, ${e.description}, ${e.kind}, ${e.duration_minutes}, ${e.access_code}, ${e.max_attempts}, ${e.total_points}, ${ctx.user!.id}) returning id`;
     await tx`insert into exam_configs(exam_id, matrix, mcq_points, tf_points, sql_points, tf_scoring, sql_scoring, shuffle_questions, shuffle_options, proctoring_enabled, lock_penalty, show_score_after_submit, show_answers_after_publish, allowed_database_set_ids)
       values (${n.id}, ${tx.json(c.matrix)}, ${c.mcq_points}, ${c.tf_points}, ${c.sql_points}, ${c.tf_scoring}, ${c.sql_scoring}, ${c.shuffle_questions}, ${c.shuffle_options}, ${c.proctoring_enabled}, ${c.lock_penalty}, ${c.show_score_after_submit}, ${c.show_answers_after_publish}, ${c.allowed_database_set_ids})`;
-    for (const cid of e.class_ids) await tx`insert into exam_classes(exam_id, class_id) values (${n.id}, ${cid})`;
+    for (const cid of e.class_ids) await tx`insert into exam_classes(exam_id, class_id) values (${n.id}, ${cid})`; // bản sao không chép giờ riêng
     return n.id;
   });
   await logActivity(ctx, 'exam.duplicate', e.title);
