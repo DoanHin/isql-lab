@@ -341,9 +341,11 @@ route('GET', '/admin/results/export', 'admin', async (ctx) => {
 
 route('GET', '/admin/exam-meta', 'admin', async () => {
   const sets = await db()`select ds.id, ds.name, ds.status, (select count(*)::int from sql_tasks t where t.database_set_id = ds.id and t.status = 'active' and t.verified) as active_tasks from database_sets ds order by ds.id`;
-  const topics = await db()`select t.id, t.code, t.name,
+  const topics = await db()`select t.id, t.code, t.name, t.chapter,
       (select count(*)::int from questions q where q.topic_id = t.id and q.type = 'mcq' and q.status = 'active') as mcq,
-      (select count(*)::int from questions q where q.topic_id = t.id and q.type = 'tf' and q.status = 'active') as tf
+      (select count(*)::int from questions q where q.topic_id = t.id and q.type = 'tf' and q.status = 'active') as tf,
+      (select coalesce(json_object_agg(x.level, x.n), '{}') from (select q.level, count(*)::int as n from questions q where q.topic_id = t.id and q.type = 'mcq' and q.status = 'active' group by q.level) x) as mcq_lv,
+      (select coalesce(json_object_agg(x.level, x.n), '{}') from (select q.level, count(*)::int as n from questions q where q.topic_id = t.id and q.type = 'tf' and q.status = 'active' group by q.level) x) as tf_lv
     from topics t where t.is_active order by t.sort_order`;
   // Chỉ những lớp đã có học sinh đăng ký (học sinh tự nhập tên lớp khi đăng ký).
   const classes = await db()`select c.id, c.name,
