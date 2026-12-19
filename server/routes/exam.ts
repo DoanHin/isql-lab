@@ -28,14 +28,16 @@ route('GET', '/exams/available', 'student', async (ctx) => {
   const mine = await db()`select id from exam_attempts where user_id = ${u.id} and status = 'in_progress' and deadline_at + interval '20 seconds' < now()`;
   for (const m of mine) await finalizeAttempt(m.id, 'timeout');
   const exams = await db()`
-    select e.id, e.title, e.description, e.kind, e.status, e.results_published, e.open_at, e.close_at, e.duration_minutes, e.max_attempts, e.total_points,
+    select e.id, e.title, e.description, e.kind, e.status, e.results_published, e.duration_minutes, e.max_attempts, e.total_points,
+      ${u.role === 'admin' ? db()`e.open_at, e.close_at` : db()`coalesce((select ec.open_at from exam_classes ec where ec.exam_id = e.id and ec.class_id = ${u.class_id}), e.open_at) as open_at,
+      coalesce((select ec.close_at from exam_classes ec where ec.exam_id = e.id and ec.class_id = ${u.class_id}), e.close_at) as close_at`},
       (e.access_code is not null and e.access_code <> '') as need_code, c.proctoring_enabled, c.show_score_after_submit,
       (select count(*)::int from exam_attempts a where a.exam_id = e.id and a.user_id = ${u.id} and a.status <> 'in_progress') as used,
       (select coalesce(sum(extra_attempts), 0)::int from exam_retake_grants g where g.exam_id = e.id and g.user_id = ${u.id}) as extra,
       (select id from exam_attempts a where a.exam_id = e.id and a.user_id = ${u.id} and a.status = 'in_progress' limit 1) as active_attempt_id
     from exams e join exam_configs c on c.exam_id = e.id
     where e.status = 'released' ${u.role === 'admin' ? db()`` : db()`and exists (select 1 from exam_classes ec where ec.exam_id = e.id and ec.class_id = ${u.class_id})`}
-    order by e.open_at desc nulls last`;
+    order by open_at desc nulls last`;
   const attempts = await db()`select a.id, a.exam_id, a.attempt_no, a.variant_code, a.status, a.submit_type, a.started_at, a.submitted_at, a.final_score, a.violation_count
     from exam_attempts a where a.user_id = ${u.id} order by a.started_at desc`;
   return exams.map((e) => {
@@ -55,8 +57,11 @@ route('POST', '/exams/:id/start', 'student', async (ctx) => {
   const [e] = await db()`select e.*, row_to_json(c) as cfg from exams e join exam_configs c on c.exam_id = e.id where e.id = ${examId}`;
   if (!e || e.status !== 'released') throw new HttpError(404, 'Không tìm thấy bài kiểm tra.');
   if (u.role !== 'admin') {
-    const [inClass] = await db()`select 1 from exam_classes where exam_id = ${examId} and class_id = ${u.class_id}`;
+    const [inClass] = await db()`select open_at, close_at from exam_classes where exam_id = ${examId} and class_id = ${u.class_id}`;
     if (!inClass) throw new HttpError(403, 'Lớp của bạn không được tham gia bài kiểm tra này.');
+    // Giờ riêng của lớp (nếu có) thay cho giờ chung: dùng cho cả kiểm tra giờ mở và hạn nộp bài.
+    if (inClass.open_at) e.open_at = inClass.open_at;
+    if (inClass.close_at) e.close_at = inClass.close_at;
   }
   const [active] = await db()`select id from exam_attempts where exam_id = ${examId} and user_id = ${u.id} and status = 'in_progress'`;
   if (active) return { attemptId: active.id, resumed: true };

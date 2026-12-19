@@ -19,7 +19,7 @@ export default function ExamList() {
           <tbody>{data!.map((e) => (
             <tr key={e.id} className="cursor-pointer" onClick={() => nav(`/admin/exams/${e.id}`)}>
               <td className="font-medium text-brand-700">{e.title}</td><td>{KIND_LABEL[e.kind]}</td><td className="text-xs">{e.classes || '—'}</td>
-              <td className="whitespace-nowrap text-xs">{fmtDate(e.open_at)}<br />{fmtDate(e.close_at)}</td><td>{e.duration_minutes} phút</td><td>{fmtNum(e.total_points)}</td>
+              <td className="whitespace-nowrap text-xs">{fmtDate(e.open_at)}<br />{fmtDate(e.close_at)}{e.custom_classes > 0 && <div className="text-[11px] text-teal-700">{e.custom_classes} lớp có giờ riêng</div>}</td><td>{e.duration_minutes} phút</td><td>{fmtNum(e.total_points)}</td>
               <td>{e.attempts}{e.in_progress ? <span className="text-emerald-600"> ({e.in_progress} đang làm)</span> : ''}</td><td><Badge tone={PHASE_TONE[e.phase]}>{e.phase_label}</Badge></td>
               <td className="whitespace-nowrap" onClick={(ev) => ev.stopPropagation()}>
                 <Link className="btn-ghost btn-sm" title="Sửa" to={`/admin/exams/${e.id}`}><Pencil className="h-4 w-4" /></Link>

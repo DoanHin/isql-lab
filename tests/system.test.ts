@@ -456,4 +456,40 @@ run('iSQL Lab – kiểm thử quy trình', () => {
     expect((await admin.put(`/admin/students/${d.id}`, { full_name: 'HS d', seq_no: 1, class_id: e.class_id, username: 'stt_dx' })).status).toBe(409);
     expect((await admin.put(`/admin/students/${d.id}`, { full_name: 'HS d', seq_no: 3, class_id: e.class_id, username: 'stt_dx' })).status).toBe(200);
   });
+  it('Một bài kiểm tra mở cho từng lớp vào giờ riêng', async () => {
+    const mk = async (username: string, className: string) => {
+      const c = new Client();
+      expect((await c.post('/auth/register', { username, password: 'matkhau123', fullName: 'HS ' + username, seqNo: 1, className })).status).toBe(200);
+      const [u] = await sql()`select u.id, p.class_id from users u join student_profiles p on p.user_id = u.id where u.username = ${username}`;
+      await admin.post('/admin/students/approve', { ids: [u.id], action: 'approve' });
+      expect((await c.post('/auth/login', { username, password: 'matkhau123' })).status).toBe(200);
+      return { c, classId: u.class_id };
+    };
+    const a = await mk('gio_a', '11C1'), b = await mk('gio_b', '11C2');
+    const meta = (await admin.get('/admin/exam-meta')).data;
+    const t14 = meta.topics.find((x: any) => x.code === 'B14').id;
+    const now = Date.now(), iso = (ms: number) => new Date(now + ms).toISOString();
+    const base = { title: 'Đề mở theo lớp', kind: 'regular', open_at: null, close_at: null, duration_minutes: 30, max_attempts: 1, total_points: 10, class_ids: [a.classId, b.classId],
+      config: { matrix: { mcq: [{ topicIds: [t14], level: null, count: 2 }], tf: [], sql: { slots: [] } }, mcq_points: 10, tf_points: 0, sql_points: 0, proctoring_enabled: false } };
+    // Lớp 11C2 chưa có giờ (không có giờ chung) → không cho phát hành, nêu tên lớp
+    const bad = await admin.post('/admin/exams', { ...base, class_times: { [a.classId]: { open_at: iso(-60_000), close_at: iso(3600_000) } } });
+    const r1 = await admin.post(`/admin/exams/${bad.data.id}/release`);
+    expect(r1.status).toBe(400); expect(r1.data.error).toContain('11C2');
+    // Mỗi lớp một giờ: 11C1 đang mở, 11C2 mở ngày mai
+    const ok = await admin.post('/admin/exams', { ...base, class_times: { [a.classId]: { open_at: iso(-60_000), close_at: iso(3600_000) }, [b.classId]: { open_at: iso(86400_000), close_at: iso(90000_000) } } });
+    expect((await admin.post(`/admin/exams/${ok.data.id}/release`)).status).toBe(200);
+    const got = (await admin.get(`/admin/exams/${ok.data.id}`)).data;
+    expect(Object.keys(got.class_times).length).toBe(2);
+    const listA = (await a.c.get('/exams/available')).data.find((e: any) => e.id === ok.data.id);
+    const listB = (await b.c.get('/exams/available')).data.find((e: any) => e.id === ok.data.id);
+    expect(listA.phase).toBe('ongoing'); expect(listB.phase).toBe('scheduled');
+    const sa = await a.c.post(`/exams/${ok.data.id}/start`, {});
+    expect(sa.status, JSON.stringify(sa.data)).toBe(200);
+    const [att] = await sql()`select deadline_at from exam_attempts where id = ${sa.data.attemptId}`;
+    expect(+new Date(att.deadline_at)).toBeLessThanOrEqual(now + 3600_000 + 1000);
+    expect((await b.c.post(`/exams/${ok.data.id}/start`, {})).status).toBe(400);
+    // Giáo viên bấm "Mở ngay" cho 11C2 trên đề đã phát hành
+    await admin.put(`/admin/exams/${ok.data.id}`, { ...base, class_times: { [a.classId]: { open_at: iso(-60_000), close_at: iso(3600_000) }, [b.classId]: { open_at: iso(-1000), close_at: iso(3600_000) } } });
+    expect((await b.c.post(`/exams/${ok.data.id}/start`, {})).status).toBe(200);
+  });
 });

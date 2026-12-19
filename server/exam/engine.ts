@@ -165,9 +165,12 @@ export async function releaseExam(examId: string) {
   const [e] = await db()`select e.*, c.* from exams e join exam_configs c on c.exam_id = e.id where e.id = ${examId}`;
   if (!e) throw new HttpError(404, 'Không tìm thấy bài kiểm tra.');
   if (e.status !== 'draft') throw new HttpError(400, 'Bài kiểm tra đã được phát hành.');
-  if (!e.open_at || !e.close_at || e.close_at <= e.open_at) throw new HttpError(400, 'Cần đặt thời gian mở đề và đóng đề hợp lệ trước khi phát hành.');
-  const [{ n: nClasses }] = await db()`select count(*)::int as n from exam_classes where exam_id = ${examId}`;
-  if (!nClasses) throw new HttpError(400, 'Cần chọn ít nhất một lớp được tham gia.');
+  if (e.open_at && e.close_at && e.close_at <= e.open_at) throw new HttpError(400, 'Giờ đóng đề phải sau giờ mở đề.');
+  const cls = await db()`select c.name, coalesce(ec.open_at, ${e.open_at}::timestamptz) as o, coalesce(ec.close_at, ${e.close_at}::timestamptz) as c
+    from exam_classes ec join classes c on c.id = ec.class_id where ec.exam_id = ${examId}`;
+  if (!cls.length) throw new HttpError(400, 'Cần chọn ít nhất một lớp được tham gia.');
+  const noTime = cls.filter((r) => !r.o || !r.c || r.c <= r.o).map((r) => r.name);
+  if (noTime.length) throw new HttpError(400, `Cần đặt giờ mở và giờ đóng hợp lệ (giờ chung hoặc giờ riêng) cho lớp: ${noTime.join(', ')}.`);
   const matrix = normalizeMatrix(e.matrix);
   const feas = await checkFeasibility({ matrix, allowed_database_set_ids: e.allowed_database_set_ids, mcq_points: e.mcq_points, tf_points: e.tf_points, sql_points: e.sql_points }, Number(e.total_points));
   if (!feas.ok) throw new HttpError(400, 'Ngân hàng chưa đáp ứng ma trận đề. Vui lòng điều chỉnh trước khi phát hành.', feas);

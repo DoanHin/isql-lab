@@ -13,7 +13,7 @@ const toLocal = (d?: string | null) => { if (!d) return ''; const x = new Date(d
 const fromLocal = (s: string) => (s ? new Date(s).toISOString() : null);
 
 const EMPTY = () => ({
-  title: '', description: '', kind: 'regular', class_ids: [] as number[], open_at: '', close_at: '', duration_minutes: 45, access_code: '', max_attempts: 1, total_points: 10,
+  title: '', description: '', kind: 'regular', class_ids: [] as number[], class_times: {} as Record<number, { open_at: string; close_at: string }>, open_at: '', close_at: '', duration_minutes: 45, access_code: '', max_attempts: 1, total_points: 10,
   config: { matrix: { mcq: [] as Row[], tf: [] as Row[], sql: { slots: [] as string[] } }, mcq_points: 2, tf_points: 3, sql_points: 5, tf_scoring: 'ladder', sql_scoring: 'proportional',
     shuffle_questions: true, shuffle_options: true, proctoring_enabled: true, lock_penalty: 0.5, show_score_after_submit: false, show_answers_after_publish: true, allowed_database_set_ids: [] as number[] },
 });
@@ -125,6 +125,41 @@ function SectionTile({ n, title, pts, count, tone }: { n: string; title: string;
   );
 }
 
+const nowLocal = (addMin = 0) => toLocal(new Date(Date.now() + addMin * 60000).toISOString());
+/** Giờ làm bài từng lớp: để trống = theo giờ chung. "Mở ngay" mở cho lớp đó từ bây giờ và lưu luôn. */
+function ClassTimes({ f, setF, classes, onOpenNow }: { f: any; setF: (x: any) => void; classes: any[]; onOpenNow: (next: any) => void }) {
+  const rows = (classes as any[]).filter((c) => f.class_ids.includes(c.id)).sort((a, b) => String(a.name).localeCompare(String(b.name), 'vi', { numeric: true }));
+  const t = (id: number) => f.class_times?.[id] || { open_at: '', close_at: '' };
+  const put = (id: number, p: any) => ({ ...f, class_times: { ...f.class_times, [id]: { ...t(id), ...p } } });
+  const status = (id: number) => {
+    const o = t(id).open_at || f.open_at, c = t(id).close_at || f.close_at, now = Date.now();
+    if (!o || !c) return { label: 'Chưa đặt giờ', tone: 'bg-slate-100 text-slate-500' };
+    if (now < +new Date(o)) return { label: 'Chưa mở', tone: 'bg-slate-100 text-slate-600' };
+    if (now > +new Date(c)) return { label: 'Đã đóng', tone: 'bg-slate-200 text-slate-600' };
+    return { label: 'Đang mở', tone: 'bg-emerald-100 text-emerald-700' };
+  };
+  return (
+    <div className="md:col-span-4">
+      <div className="label">Giờ làm bài của từng lớp</div>
+      <div className="mb-2 text-xs text-slate-500">Mỗi lớp có thể mở vào giờ riêng. Ô để trống thì lớp đó dùng giờ mở/đóng chung ở trên. Bấm “Mở ngay” khi lớp vào phòng máy.</div>
+      <div className="divide-y rounded-lg border">
+        {rows.map((c) => { const st = status(c.id); const own = !!(t(c.id).open_at || t(c.id).close_at); return (
+          <div key={c.id} className="flex flex-col gap-2 p-2.5 sm:flex-row sm:items-center">
+            <div className="flex items-center gap-2 sm:w-32"><b className="text-sm">{c.name}</b><span className={clsx('rounded-full px-2 py-0.5 text-[11px] font-semibold', st.tone)}>{st.label}</span></div>
+            <div className="grid flex-1 grid-cols-2 gap-2">
+              <label className="text-[11px] text-slate-500">Mở<input type="datetime-local" className="input mt-0.5 py-1 text-sm" value={t(c.id).open_at} onChange={(e) => setF(put(c.id, { open_at: e.target.value }))} /></label>
+              <label className="text-[11px] text-slate-500">Đóng<input type="datetime-local" className="input mt-0.5 py-1 text-sm" value={t(c.id).close_at} onChange={(e) => setF(put(c.id, { close_at: e.target.value }))} /></label>
+            </div>
+            <div className="flex gap-1.5 sm:self-end">
+              <button type="button" className="btn-teal btn-sm flex-1 sm:flex-none" onClick={() => onOpenNow(put(c.id, { open_at: nowLocal(), close_at: t(c.id).close_at && +new Date(t(c.id).close_at) > Date.now() ? t(c.id).close_at : nowLocal(Number(f.duration_minutes || 45) + 15) }))}>Mở ngay</button>
+              {own && <button type="button" className="btn-ghost btn-sm" title="Bỏ giờ riêng, dùng giờ chung" onClick={() => setF(put(c.id, { open_at: '', close_at: '' }))}>Giờ chung</button>}
+            </div>
+          </div>); })}
+      </div>
+    </div>
+  );
+}
+
 export default function ExamEdit() {
   const { id } = useParams();
   const isNew = id === 'new';
@@ -144,16 +179,18 @@ export default function ExamEdit() {
     try {
       const e = await get(`/admin/exams/${id}`);
       setExam(e);
-      setF({ title: e.title, description: e.description || '', kind: e.kind, class_ids: e.class_ids, open_at: toLocal(e.open_at), close_at: toLocal(e.close_at), duration_minutes: e.duration_minutes, access_code: e.access_code || '', max_attempts: e.max_attempts, total_points: Number(e.total_points),
+      setF({ title: e.title, description: e.description || '', kind: e.kind, class_ids: e.class_ids, class_times: Object.fromEntries(Object.entries<any>(e.class_times || {}).map(([k, t]) => [k, { open_at: toLocal(t.open_at), close_at: toLocal(t.close_at) }])), open_at: toLocal(e.open_at), close_at: toLocal(e.close_at), duration_minutes: e.duration_minutes, access_code: e.access_code || '', max_attempts: e.max_attempts, total_points: Number(e.total_points),
         config: { ...e.config, mcq_points: Number(e.config.mcq_points), tf_points: Number(e.config.tf_points), sql_points: Number(e.config.sql_points), lock_penalty: Number(e.config.lock_penalty), matrix: { mcq: e.config.matrix?.mcq || [], tf: e.config.matrix?.tf || [], sql: { slots: e.config.matrix?.sql?.slots || [] } }, allowed_database_set_ids: e.config.allowed_database_set_ids || [] } });
     } catch (e: any) { setErr(e.message); }
   };
   useEffect(() => { load(); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const body = () => {
+  const body = (ff = f) => {
+    const f = ff;
     const draft = !exam || exam.status === 'draft';
     const pts = draft ? { total_points: FIXED_POINTS.total, config: { ...f.config, mcq_points: FIXED_POINTS.mcq_points, tf_points: FIXED_POINTS.tf_points, sql_points: FIXED_POINTS.sql_points } } : {};
-    return { ...f, ...pts, open_at: fromLocal(f.open_at), close_at: fromLocal(f.close_at) };
+    const class_times = Object.fromEntries(Object.entries<any>(f.class_times || {}).filter(([k, t]) => f.class_ids.includes(Number(k)) && (t.open_at || t.close_at)).map(([k, t]) => [k, { open_at: fromLocal(t.open_at), close_at: fromLocal(t.close_at) }]));
+    return { ...f, ...pts, class_times, open_at: fromLocal(f.open_at), close_at: fromLocal(f.close_at) };
   };
   useEffect(() => {
     if (!f) return;
@@ -174,11 +211,11 @@ export default function ExamEdit() {
   const P = released ? { mcq_points: Number(c.mcq_points), tf_points: Number(c.tf_points), sql_points: Number(c.sql_points), total: Number(f.total_points) } : FIXED_POINTS;
   const slotLabels: Record<string, string> = meta.data?.slotLabels || {};
 
-  const save = async () => {
+  const save = async (next?: any) => {
     setBusy('save');
     try {
-      if (isNew) { const r = await post('/admin/exams', body()); toast('Đã tạo đề (bản nháp).', 'success'); nav(`/admin/exams/${r.id}`, { replace: true }); }
-      else { const r = await put(`/admin/exams/${id}`, body()); toast(r.limited ? 'Đã lưu. Đề đã phát hành nên chỉ cập nhật thông tin chung, lớp, thời gian và tùy chọn hiển thị.' : 'Đã lưu đề.', 'success'); load(); }
+      if (isNew) { const r = await post('/admin/exams', body(next)); toast('Đã tạo đề (bản nháp).', 'success'); nav(`/admin/exams/${r.id}`, { replace: true }); }
+      else { const r = await put(`/admin/exams/${id}`, body(next)); toast(r.limited ? 'Đã lưu. Đề đã phát hành nên chỉ cập nhật thông tin chung, lớp, thời gian và tùy chọn hiển thị.' : 'Đã lưu đề.', 'success'); load(); }
     } catch (e: any) { toast(e.message, 'error'); } finally { setBusy(''); }
   };
   const action = async (name: string, path: string, payload: any = {}, confirmText?: string) => {
@@ -218,8 +255,8 @@ export default function ExamEdit() {
             <Field label="Tên bài kiểm tra" className="md:col-span-3"><input className="input" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></Field>
             <Field label="Loại"><select className="input" disabled={released} value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}>{Object.entries(KIND_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
             <Field label="Mô tả" className="md:col-span-4"><textarea className="input" value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></Field>
-            <Field label="Mở đề"><input type="datetime-local" className="input" value={f.open_at} onChange={(e) => setF({ ...f, open_at: e.target.value })} /></Field>
-            <Field label="Đóng đề"><input type="datetime-local" className="input" value={f.close_at} onChange={(e) => setF({ ...f, close_at: e.target.value })} /></Field>
+            <Field label="Giờ mở chung"><input type="datetime-local" className="input" value={f.open_at} onChange={(e) => setF({ ...f, open_at: e.target.value })} /></Field>
+            <Field label="Giờ đóng chung"><input type="datetime-local" className="input" value={f.close_at} onChange={(e) => setF({ ...f, close_at: e.target.value })} /></Field>
             <Field label="Thời gian làm bài (phút)"><input type="number" className="input" disabled={released} value={f.duration_minutes} onChange={(e) => setF({ ...f, duration_minutes: Number(e.target.value) })} /></Field>
             <Field label="Số lần được làm"><input type="number" min={1} className="input" value={f.max_attempts} onChange={(e) => setF({ ...f, max_attempts: Number(e.target.value) })} /></Field>
             <Field label="Mã truy cập (tùy chọn)"><input className="input" value={f.access_code} onChange={(e) => setF({ ...f, access_code: e.target.value })} /></Field>
@@ -238,6 +275,7 @@ export default function ExamEdit() {
                   </div>
                 );
               })()}</div>
+            {f.class_ids.length > 0 && <ClassTimes f={f} setF={setF} classes={meta.data.classes} onOpenNow={(next) => { setF(next); if (!isNew) save(next); }} />}
           </div>
 
           <div className="card space-y-5 p-5">
