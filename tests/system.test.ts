@@ -59,7 +59,7 @@ run('iSQL Lab – kiểm thử quy trình', () => {
     server = createServer((req, res) => { handler(req, res); });
     await new Promise<void>((r) => server.listen(0, r));
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-    const [c] = await sql()`select id from classes where name = '11A1'`;
+    const [c] = await sql()`insert into classes(name) values ('11A1') on conflict (name) do update set name = excluded.name returning id`;
     classId = c.id;
   }, 120_000);
   afterAll(async () => { server?.close(); const { closeDb } = await import('../server/db.js'); await closeDb(); });
@@ -408,5 +408,17 @@ run('iSQL Lab – kiểm thử quy trình', () => {
     expect((await s.get(`/practice/sql/tasks/${task.id}/solution`)).status).toBe(200);
     const home = (await s.get('/student/home')).data;
     expect(home.sql_solved).toBe(1);
+  });
+  it('Học sinh tự nhập tên lớp khi đăng ký (chuẩn hóa, tự tạo lớp mới)', async () => {
+    const r = await new Client().post('/auth/register', { username: 'hs_lopmoi', password: 'matkhau123', fullName: 'Lớp Mới', seqNo: 5, className: ' 11a 10 ' });
+    expect(r.status, JSON.stringify(r.data)).toBe(200);
+    const [p] = await sql()`select c.name from student_profiles p join classes c on c.id = p.class_id join users u on u.id = p.user_id where u.username = 'hs_lopmoi'`;
+    expect(p.name).toBe('11A10');
+    const again = await new Client().post('/auth/register', { username: 'hs_lopmoi2', password: 'matkhau123', fullName: 'Lớp Mới 2', seqNo: 6, className: '11A10' });
+    expect(again.status).toBe(200);
+    const [{ n }] = await sql()`select count(*)::int as n from classes where name = '11A10'`;
+    expect(n).toBe(1);
+    expect((await new Client().post('/auth/register', { username: 'hs_lopsai', password: 'matkhau123', fullName: 'Sai', seqNo: 7, className: "11A1'; drop" })).status).toBe(400);
+    expect((await new Client().post('/auth/register', { username: 'hs_lopsai2', password: 'matkhau123', fullName: 'Sai', seqNo: 7, className: '   ' })).status).toBe(400);
   });
 });

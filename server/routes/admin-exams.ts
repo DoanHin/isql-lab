@@ -345,7 +345,12 @@ route('GET', '/admin/exam-meta', 'admin', async () => {
       (select count(*)::int from questions q where q.topic_id = t.id and q.type = 'mcq' and q.status = 'active') as mcq,
       (select count(*)::int from questions q where q.topic_id = t.id and q.type = 'tf' and q.status = 'active') as tf
     from topics t where t.is_active order by t.sort_order`;
-  const classes = await db()`select id, name from classes order by name`;
+  // Chỉ những lớp đã có học sinh đăng ký (học sinh tự nhập tên lớp khi đăng ký).
+  const classes = await db()`select c.id, c.name,
+      count(p.user_id) filter (where u.status = 'approved')::int as approved,
+      count(p.user_id)::int as students
+    from classes c left join student_profiles p on p.class_id = c.id left join users u on u.id = p.user_id
+    group by c.id order by c.name`;
   return { sets, topics, classes, slotLabels: SLOT_LABEL };
 });
 

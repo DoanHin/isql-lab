@@ -9,7 +9,8 @@ export function db(): postgres.Sql {
   if (!url) throw new HttpError(500, 'Máy chủ chưa được cấu hình DATABASE_URL (kết nối Supabase/PostgreSQL).');
   const local = /@(localhost|127\.0\.0\.1)[:/]/.test(url) || url.includes('host=/');
   _sql = postgres(url, {
-    max: process.env.VERCEL ? 4 : 10,
+    // Mỗi phiên bản hàm Vercel giữ ít kết nối; Supabase pooler (cổng 6543) gom kết nối giữa các phiên bản.
+    max: Number(process.env.DB_POOL_MAX) || (process.env.VERCEL ? 3 : 10),
     prepare: false,
     idle_timeout: 20,
     connect_timeout: 15,

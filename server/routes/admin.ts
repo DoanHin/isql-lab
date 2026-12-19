@@ -1,3 +1,4 @@
+import { normalizeClassName } from './auth.js';
 import { db } from '../db.js';
 import { route, HttpError, int, str, uuid, isUuid } from '../http.js';
 import { hashPassword } from '../auth.js';
@@ -119,13 +120,13 @@ export function fmt(d: Date | string | null) {
 // ---------- Lớp & chủ đề ----------
 route('GET', '/admin/classes', 'admin', async () => db()`select c.id, c.name, (select count(*)::int from student_profiles p where p.class_id = c.id) as students from classes c order by c.name`);
 route('POST', '/admin/classes', 'admin', async (ctx) => {
-  const name = str(ctx.body?.name, 'Tên lớp', { min: 1, max: 20 }).toUpperCase();
+  const name = normalizeClassName(ctx.body?.name);
   const [c] = await db()`insert into classes(name) values (${name}) returning *`;
   await logActivity(ctx, 'class.create', name);
   return c;
 });
 route('PUT', '/admin/classes/:id', 'admin', async (ctx) => {
-  const name = str(ctx.body?.name, 'Tên lớp', { min: 1, max: 20 }).toUpperCase();
+  const name = normalizeClassName(ctx.body?.name);
   await db()`update classes set name = ${name} where id = ${int(ctx.params.id, 'Mã lớp')}`;
   return { ok: true };
 });

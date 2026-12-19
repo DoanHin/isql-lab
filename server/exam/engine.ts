@@ -195,9 +195,11 @@ export async function releaseExam(examId: string) {
 
 // ---------- sinh đề cho học sinh ----------
 export async function generateAttempt(tx: Tx, exam: any, cfg: any, userId: string, attemptNo: number) {
-  await tx`select pg_advisory_xact_lock(hashtext(${'exam:' + exam.id}))`;
   const matrix = normalizeMatrix(cfg.matrix);
+  // Kho câu của đề đã "đóng băng" khi phát hành nên đọc trước khi khóa, để thời gian giữ khóa ngắn nhất.
   const pool = (await tx`select item_type, source_id, topic_id, level, skill, database_set_id, snapshot from exam_pool_items where exam_id = ${exam.id}`) as any[];
+  // Khóa theo đề: giữ thống kê dùng câu và mã đề nhất quán khi nhiều học sinh bắt đầu cùng lúc.
+  await tx`select pg_advisory_xact_lock(hashtext(${'exam:' + exam.id}))`;
   const usageRows = await tx`select aq.source_id, count(*)::int as n from attempt_questions aq join exam_attempts a on a.id = aq.attempt_id where a.exam_id = ${exam.id} group by aq.source_id`;
   const usage = new Map<string, number>(usageRows.map((r) => [r.source_id, r.n]));
   const [{ n: attemptsSoFar }] = await tx`select count(*)::int as n from exam_attempts where exam_id = ${exam.id}`;
@@ -243,9 +245,11 @@ export async function generateAttempt(tx: Tx, exam: any, cfg: any, userId: strin
   sqlPicked.forEach((p, i) => {
     rows.push({ section: 'sql', position: i + 1, source_id: p.source_id, points: ptS, snapshot: p.snapshot, display: { title: p.snapshot.title, prompt: p.snapshot.prompt, skill: p.snapshot.skill } });
   });
-  for (const r of rows) {
-    await tx`insert into attempt_questions(attempt_id, section, position, source_id, points, snapshot, display)
-      values (${att.id}, ${r.section}, ${r.position}, ${r.source_id}, ${r.points}, ${tx.json(r.snapshot)}, ${tx.json(r.display)})`;
+  // Một câu lệnh cho toàn bộ câu hỏi (thay vì từng câu) để giảm số vòng gọi tới CSDL.
+  if (rows.length) {
+    await tx`insert into attempt_questions ${tx(rows.map((r) => ({
+      attempt_id: att.id, section: r.section, position: r.position, source_id: r.source_id, points: r.points, snapshot: tx.json(r.snapshot), display: tx.json(r.display),
+    })))}`;
   }
   return att;
 }
@@ -265,6 +269,7 @@ export async function gradeAttempt(attemptId: string) {
     dbSnap = s?.snapshot;
   }
   const sec: Record<string, number> = { mcq: 0, tf: 0, sql: 0 };
+  const results: any[] = [];
   for (const q of aqs) {
     const pts = Number(q.points);
     let score = 0, correct = false, detail: any = {};
@@ -293,8 +298,10 @@ export async function gradeAttempt(attemptId: string) {
     }
     score = round(score, 5);
     sec[q.section] += score;
-    await db()`insert into grading_results(attempt_question_id, attempt_id, score, max_score, is_correct, detail, graded_at)
-      values (${q.id}, ${attemptId}, ${score}, ${pts}, ${correct}, ${db().json(detail)}, now())
+    results.push({ attempt_question_id: q.id, attempt_id: attemptId, score, max_score: pts, is_correct: correct, detail: db().json(detail) });
+  }
+  if (results.length) {
+    await db()`insert into grading_results ${db()(results)}
       on conflict (attempt_question_id) do update set score = excluded.score, max_score = excluded.max_score, is_correct = excluded.is_correct, detail = excluded.detail, graded_at = now()`;
   }
   const raw = round(sec.mcq + sec.tf + sec.sql, 3);

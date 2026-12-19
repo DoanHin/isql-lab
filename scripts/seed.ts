@@ -1,5 +1,5 @@
 /**
- * Nạp dữ liệu ban đầu: chủ đề, lớp mẫu, ngân hàng câu hỏi, 20 bộ CSDL thực hành + câu hỏi SQL.
+ * Nạp dữ liệu ban đầu: chủ đề, ngân hàng câu hỏi, 20 bộ CSDL thực hành + câu hỏi SQL.
  * Chạy lại an toàn: chỉ thêm những mục chưa có (theo mã), KHÔNG ghi đè chỉnh sửa của giáo viên.
  *   npm run db:seed
  */
@@ -19,16 +19,12 @@ const TF_LABELS = ['a', 'b', 'c', 'd'] as const;
 const levelDiff = (l: string) => (l === 'NB' ? 1 : l === 'TH' ? 2 : 3);
 
 console.log('→ Chủ đề');
-for (const [i, t] of TOPICS.entries()) {
-  await sql`insert into topics(code, name, description, sort_order) values (${t.code}, ${t.name}, ${t.description}, ${i + 1}) on conflict (code) do nothing`;
+for (const t of TOPICS) {
+  await sql`insert into topics(code, name, description, sort_order) values (${t.code}, ${t.name}, ${t.description}, ${t.sort}) on conflict (code) do nothing`;
 }
 const topicId = new Map((await sql`select id, code from topics`).map((r) => [r.code, r.id]));
 
-const [{ n: classCount }] = await sql`select count(*)::int as n from classes`;
-if (!classCount) {
-  console.log('→ Lớp mẫu 11A1 – 11A6 (có thể sửa trong Cài đặt)');
-  for (let i = 1; i <= 6; i++) await sql`insert into classes(name) values (${'11A' + i}) on conflict do nothing`;
-}
+// Không tạo lớp mẫu: lớp được tạo khi học sinh đăng ký và tự nhập tên lớp.
 
 console.log('→ Câu hỏi trắc nghiệm');
 let added = 0;

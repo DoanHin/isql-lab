@@ -7,6 +7,13 @@ let _dummy: Promise<string> | null = null;
 const dummyHash = () => (_dummy ??= hashPassword('khong-ton-tai'));
 const USERNAME_RE = /^[a-zA-Z0-9_.]{3,32}$/;
 
+export function normalizeClassName(v: unknown): string {
+  const name = String(v ?? '').normalize('NFC').replace(/\s+/g, '').toUpperCase();
+  if (!name) throw new HttpError(400, 'Vui lòng nhập lớp.');
+  if (name.length > 20 || !/^[\p{L}\p{N}._-]+$/u.test(name)) throw new HttpError(400, 'Tên lớp chỉ gồm chữ và số, ví dụ 11A1 (tối đa 20 ký tự).');
+  return name;
+}
+
 route('GET', '/public/classes', 'none', async () => {
   return db()`select id, name from classes order by name`;
 });
@@ -21,10 +28,19 @@ route('POST', '/auth/register', 'none', async (ctx) => {
   if (password.length > 128) throw new HttpError(400, 'Mật khẩu quá dài.');
   const fullName = str(b.fullName, 'Họ và tên', { min: 2, max: 100 });
   const seqNo = int(b.seqNo, 'Số thứ tự trong lớp', { min: 1, max: 999 });
-  const classId = int(b.classId, 'Lớp', { min: 1 });
-  await rateLimit(`register:${ctx.ip}`, 10, 3600, 'Bạn đã đăng ký quá nhiều lần. Vui lòng thử lại sau.');
-  const [cls] = await db()`select id from classes where id = ${classId}`;
-  if (!cls) throw new HttpError(400, 'Lớp không tồn tại.');
+  // Học sinh tự nhập tên lớp (ví dụ "11a1" → "11A1"); lớp chưa có sẽ được tạo mới.
+  const className = b.className !== undefined ? normalizeClassName(b.className) : null;
+  const legacyClassId = className === null ? int(b.classId, 'Lớp', { min: 1 }) : 0;
+  // Cả phòng máy thường dùng chung một địa chỉ IP, nên giới hạn theo IP phải đủ rộng cho một khối lớp.
+  await rateLimit(`register:${ctx.ip}`, 300, 3600, 'Bạn đã đăng ký quá nhiều lần. Vui lòng thử lại sau.');
+  let classId = legacyClassId;
+  if (className !== null) {
+    await db()`insert into classes(name) values (${className}) on conflict (name) do nothing`;
+    [{ id: classId }] = await db()`select id from classes where name = ${className}`;
+  } else {
+    const [cls] = await db()`select id from classes where id = ${classId}`;
+    if (!cls) throw new HttpError(400, 'Lớp không tồn tại.');
+  }
   const [dup] = await db()`select 1 from users where lower(username) = ${username}`;
   if (dup) throw new HttpError(409, 'Tên đăng nhập đã tồn tại. Vui lòng chọn tên khác.');
   const hash = await hashPassword(password);

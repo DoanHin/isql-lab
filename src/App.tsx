@@ -14,7 +14,6 @@ const SqlWorkspace = lazy(() => import('./student/SqlWorkspace'));
 const Exams = lazy(() => import('./student/Exams'));
 const ExamRoom = lazy(() => import('./student/ExamRoom'));
 const ExamReview = lazy(() => import('./student/ExamReview'));
-const DatabaseView = lazy(() => import('./student/DatabaseView'));
 const Results = lazy(() => import('./student/Results'));
 const Account = lazy(() => import('./student/Account'));
 
@@ -52,12 +51,11 @@ export default function App() {
           <Route path="practice" element={<PracticeHub />} />
           <Route path="practice/mcq" element={<PracticeQuiz kind="mcq" />} />
           <Route path="practice/tf" element={<PracticeQuiz kind="tf" />} />
-          <Route path="practice/sql" element={<SqlSets mode="practice" />} />
+          <Route path="practice/sql" element={<SqlSets />} />
           <Route path="practice/sql/:id" element={<SqlWorkspace />} />
           <Route path="exams" element={<Exams />} />
           <Route path="exams/review/:id" element={<ExamReview />} />
-          <Route path="databases" element={<SqlSets mode="browse" />} />
-          <Route path="databases/:id" element={<DatabaseView />} />
+          <Route path="databases/*" element={<Navigate to="/app/practice/sql" replace />} />
           <Route path="results" element={<Results />} />
           <Route path="account" element={<Account />} />
         </Route>

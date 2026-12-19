@@ -15,9 +15,7 @@ export default function Login() {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const [form, setForm] = useState({ username: '', password: '', password2: '', fullName: '', seqNo: '', classId: '' });
-  const [classes, setClasses] = useState<{ id: number; name: string }[]>([]);
-  useEffect(() => { if (mode === 'register' && !classes.length) get('/public/classes').then(setClasses).catch(() => {}); }, [mode, classes.length]);
+  const [form, setForm] = useState({ username: '', password: '', password2: '', fullName: '', seqNo: '', className: '' });
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [k]: e.target.value });
 
   async function submit(e: FormEvent) {
@@ -29,7 +27,7 @@ export default function Login() {
     setBusy(true);
     try {
       if (mode === 'register') {
-        const r = await post('/auth/register', { username: form.username, password: form.password, fullName: form.fullName, seqNo: form.seqNo, classId: form.classId });
+        const r = await post('/auth/register', { username: form.username, password: form.password, fullName: form.fullName, seqNo: form.seqNo, className: form.className });
         toast(r.message, 'success');
         setMode('login'); setForm({ ...form, password: '', password2: '' });
         setErr(null);
@@ -76,10 +74,7 @@ export default function Login() {
                   <div className="grid grid-cols-3 gap-3">
                     <Field label="STT trong lớp"><input className="input" type="number" min={1} max={999} required value={form.seqNo} onChange={set('seqNo')} /></Field>
                     <Field label="Lớp" className="col-span-2">
-                      <select className="input" required value={form.classId} onChange={set('classId')}>
-                        <option value="">— Chọn lớp —</option>
-                        {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                      </select>
+                      <input className="input" required maxLength={20} value={form.className} onChange={set('className')} placeholder="VD: 11A1" autoCapitalize="characters" />
                     </Field>
                   </div>
                   <Field label="Họ và tên"><input className="input" required maxLength={100} value={form.fullName} onChange={set('fullName')} placeholder="Nguyễn Văn An" /></Field>

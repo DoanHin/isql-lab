@@ -3,7 +3,8 @@ import { Link, useNavigate } from 'react-router-dom';
 import { ClipboardCheck, Clock, KeyRound, ShieldAlert, Play, RotateCw, Eye, CalendarClock } from 'lucide-react';
 import { post, fmtDate, fmtNum } from '../api';
 import { useApi } from '../ui/useApi';
-import { Badge, Empty, ErrorBox, Field, Modal, PageHeader, PageLoading, Spinner } from '../ui/kit';
+import { Badge, Empty, ErrorBox, Field, Modal, PageLoading, Spinner } from '../ui/kit';
+import { StudentHeader } from './StudentLayout';
 import { useToast } from '../ui/toast';
 import { askNotificationPermission, initAudio } from '../lib/alarm';
 
@@ -49,17 +50,18 @@ export default function Exams() {
 
   return (
     <div>
-      <PageHeader title="Bài kiểm tra" desc="Các bài kiểm tra giáo viên đã giao cho lớp của bạn." actions={<button className="btn-outline btn-sm" onClick={reload}><RotateCw className="h-4 w-4" /> Làm mới</button>} />
+      <StudentHeader icon={<ClipboardCheck />} tone="violet" title="Bài kiểm tra" desc="Các bài kiểm tra giáo viên đã giao cho lớp của bạn." actions={<button className="btn-outline rounded-full" onClick={reload}><RotateCw className="h-4 w-4" /> Làm mới</button>} />
       {loading ? <PageLoading /> : error ? <ErrorBox error={error} onRetry={reload} /> : !data!.length ? <Empty text="Hiện chưa có bài kiểm tra nào được giao cho lớp của bạn." icon={<ClipboardCheck className="h-8 w-8" />} /> : (
         <div className="grid gap-4 lg:grid-cols-2">
           {data!.map((e) => (
-            <div key={e.id} className="card flex flex-col p-5">
+            <div key={e.id} className={`relative flex flex-col overflow-hidden rounded-2xl border bg-white p-5 pl-6 shadow-sm ${e.active_attempt_id || (e.phase === 'ongoing' && e.remaining > 0) ? 'border-emerald-300 ring-2 ring-emerald-100' : 'border-slate-200'}`}>
+              <div className={`absolute inset-y-0 left-0 w-1.5 ${e.phase === 'ongoing' ? 'bg-emerald-500' : e.phase === 'scheduled' ? 'bg-amber-400' : e.phase === 'published' ? 'bg-violet-500' : 'bg-slate-300'}`} />
               <div className="flex items-start justify-between gap-3">
-                <div><div className="text-lg font-semibold">{e.title}</div><div className="text-xs text-slate-500">{e.kind_label}</div></div>
+                <div><div className="text-lg font-bold text-slate-900">{e.title}</div><div className="text-xs font-medium uppercase tracking-wide text-slate-400">{e.kind_label}</div></div>
                 <Badge tone={PHASE_TONE[e.phase]}>{e.phase_label}</Badge>
               </div>
               {e.description && <p className="mt-2 text-sm text-slate-600">{e.description}</p>}
-              <div className="mt-3 grid grid-cols-2 gap-2 text-sm text-slate-600">
+              <div className="mt-4 grid grid-cols-1 gap-2 rounded-xl bg-slate-50 p-3 text-sm text-slate-600 sm:grid-cols-2">
                 <div className="flex items-center gap-1.5"><Clock className="h-4 w-4 text-slate-400" /> {e.duration_minutes} phút · {fmtNum(e.total_points)} điểm</div>
                 <div className="flex items-center gap-1.5"><RotateCw className="h-4 w-4 text-slate-400" /> Còn {e.remaining} lượt làm</div>
                 <div className="flex items-center gap-1.5"><CalendarClock className="h-4 w-4 text-slate-400" /> Mở: {fmtDate(e.open_at)}</div>
@@ -68,7 +70,7 @@ export default function Exams() {
                 {e.proctoring_enabled && <div className="flex items-center gap-1.5 text-amber-700"><ShieldAlert className="h-4 w-4" /> Có giám sát rời trang</div>}
               </div>
               {e.attempts.length > 0 && (
-                <div className="mt-3 rounded-lg bg-slate-50 p-3 text-sm">
+                <div className="mt-3 divide-y rounded-xl border border-slate-100 px-3 text-sm">
                   {e.attempts.map((a: any) => (
                     <div key={a.id} className="flex items-center justify-between py-1">
                       <span>Lượt {a.attempt_no} · Mã đề {a.variant_code} · {a.status === 'in_progress' ? 'Đang làm' : SUBMIT_LABEL[a.submit_type] || 'Đã nộp'}{a.violation_count ? ` · ${a.violation_count} vi phạm` : ''}</span>
@@ -81,9 +83,9 @@ export default function Exams() {
                 </div>
               )}
               <div className="mt-4 flex justify-end">
-                {e.active_attempt_id ? <button className="btn-teal" onClick={() => { initAudio(); nav(`/exam/${e.active_attempt_id}`); }}><Play className="h-4 w-4" /> Tiếp tục làm bài</button>
-                  : e.phase === 'ongoing' && e.remaining > 0 ? <button className="btn-primary" onClick={() => { setStarting(e); setCode(''); setAccept(false); }}><Play className="h-4 w-4" /> Bắt đầu làm bài</button>
-                  : <button className="btn-outline" disabled>{e.phase === 'scheduled' ? 'Chưa đến giờ làm bài' : e.remaining <= 0 ? 'Đã hết lượt làm bài' : 'Đã đóng'}</button>}
+                {e.active_attempt_id ? <button className="btn-teal rounded-full px-5 py-2.5" onClick={() => { initAudio(); nav(`/exam/${e.active_attempt_id}`); }}><Play className="h-4 w-4" /> Tiếp tục làm bài</button>
+                  : e.phase === 'ongoing' && e.remaining > 0 ? <button className="btn-primary rounded-full px-5 py-2.5" onClick={() => { setStarting(e); setCode(''); setAccept(false); }}><Play className="h-4 w-4" /> Bắt đầu làm bài</button>
+                  : <button className="btn-outline rounded-full" disabled>{e.phase === 'scheduled' ? 'Chưa đến giờ làm bài' : e.remaining <= 0 ? 'Đã hết lượt làm bài' : 'Đã đóng'}</button>}
               </div>
             </div>
           ))}
