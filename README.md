@@ -10,9 +10,9 @@
 
 | Nhóm | Nội dung |
 |---|---|
-| Tài khoản | Đăng kí (STT, lớp, họ tên, tên đăng nhập, mật khẩu ≥ 8 kí tự) → chờ giáo viên duyệt. Một tài khoản quản trị duy nhất cấu hình ở máy chủ. Mật khẩu băm bcrypt, phiên đăng nhập JWT trong cookie `httpOnly`. |
+| Tài khoản | Đăng kí (STT, lớp do học sinh tự gõ – ví dụ `11a1` được chuẩn hóa thành `11A1`, lớp chưa có sẽ tự tạo –, họ tên, tên đăng nhập, mật khẩu ≥ 8 kí tự) → chờ giáo viên duyệt. Một tài khoản quản trị duy nhất cấu hình ở máy chủ. Mật khẩu băm bcrypt, phiên đăng nhập JWT trong cookie `httpOnly`. |
 | Luyện tập | Trắc nghiệm 4 lựa chọn, đúng/sai 4 ý (chọn chủ đề, mức độ, số câu; xem đáp án và giải thích), thực hành SQL trên 20 bộ CSDL × 15 bài (chạy, kiểm tra đáp án, làm lại, khôi phục, xem lời giải theo chính sách của giáo viên). Lưu lịch sử. |
-| Kho CSDL | Mô tả, sơ đồ quan hệ, cấu trúc bảng (khóa chính/khóa ngoại), dữ liệu mẫu, câu lệnh CREATE TABLE. |
+| Giao diện học sinh | Chỉ gồm Trang chủ, Luyện tập, Kiểm tra, Kết quả học tập, Tài khoản (không có mục Kho CSDL riêng; sơ đồ và dữ liệu bảng hiện ngay trong màn hình làm bài SQL). Có thanh điều hướng dưới cùng cho điện thoại. |
 | Đề kiểm tra | Ma trận theo chủ đề/mức độ/số câu cho phần trắc nghiệm, đúng/sai; các “vị trí kĩ năng” cho phần SQL (SELECT, WHERE, WHERE kết hợp, ORDER BY, INNER JOIN, INSERT, UPDATE/DELETE…). Kiểm tra khả năng tạo đề trước khi phát hành, báo rõ thiếu câu. Phát hành = chụp lại (snapshot) câu hỏi, đáp án, bộ dữ liệu. Mỗi học sinh nhận một mã đề riêng, tương đương ma trận, sinh và “đóng băng” trên máy chủ khi bắt đầu; tải lại trang không đổi đề. |
 | Phòng thi | Đồng hồ theo giờ máy chủ, bảng điều hướng (đã làm / chưa làm / đánh dấu), lưu tự động mỗi 15 giây và khi chuyển câu, lưu tạm khi mất mạng rồi gửi lại, tự nộp khi hết giờ, không sửa sau khi nộp. Phần SQL hiển thị song song dữ liệu các bảng và sơ đồ quan hệ, chạy thử trên dữ liệu công khai (không trả về đúng/sai). |
 | Giám sát rời trang | Bật/tắt theo từng đề. Page Visibility API là tín hiệu chính, mất tiêu điểm ≥ 3 giây là tín hiệu phụ; một lần rời trang liên tục = một vi phạm, chống ghi trùng bằng mã sự kiện. Lần 1 cảnh báo; lần 2 trừ 20%; lần 3 trừ 50%; lần 4 tự nộp và khóa bài (giữ mức trừ 50% hoặc mức giáo viên cấu hình). Không cộng dồn: **Điểm cuối = Điểm bài làm × (1 − tỉ lệ trừ)**. Âm thanh cảnh báo lặp, thông báo trình duyệt, hộp thoại vàng/đỏ. Dữ liệu vi phạm lưu ở máy chủ; tải lại trang hay mất mạng không tự động tính là vi phạm. Không dùng webcam, micro hay ghi màn hình. |
@@ -149,13 +149,23 @@ npm run typecheck
 
 `tests/system.test.ts` kiểm thử tích hợp các luồng: đăng kí → chờ duyệt → duyệt → đăng nhập; chặn API quản trị với học sinh; luyện tập trắc nghiệm, đúng/sai, SQL; chấm SQL đúng/sai/hard-code theo dữ liệu mẫu bị phát hiện ở bộ ẩn; chặn câu lệnh nguy hiểm; tạo đề, kiểm tra thiếu câu, phát hành, sinh đề riêng, tải lại không đổi đề, lưu tự động, hết giờ tự nộp, nộp hai lần, vi phạm 1–4 (0% / 20% / 50% / khóa bài), điều chỉnh điểm có lịch sử, công bố kết quả, xuất Excel; công thức điểm cuối.
 
-Kết quả lần chạy gần nhất trong môi trường phát triển: **17/17 bài kiểm thử đạt**; `validate:content`: 0 lỗi (30 cảnh báo “bộ ẩn cho kết quả giống bộ công khai” ở một số bài SELECT đơn giản – không ảnh hưởng tính đúng). Ngoài ra đã chạy tự động trên trình duyệt (Chrome không giao diện): đăng kí, duyệt, luyện tập, tạo và phát hành đề qua giao diện, vào thi có giám sát, mô phỏng rời trang lần 1–2, tải lại trang (giữ nguyên mã đề và số vi phạm), nộp bài, giáo viên xem chi tiết bài.
+Kết quả lần chạy gần nhất trong môi trường phát triển: **18/18 bài kiểm thử đạt**; `validate:content`: 0 lỗi (30 cảnh báo “bộ ẩn cho kết quả giống bộ công khai” ở một số bài SELECT đơn giản – không ảnh hưởng tính đúng). Ngoài ra đã chạy tự động trên trình duyệt (Chrome không giao diện): đăng kí, duyệt, luyện tập, tạo và phát hành đề qua giao diện, vào thi có giám sát, mô phỏng rời trang lần 1–2, tải lại trang (giữ nguyên mã đề và số vi phạm), nộp bài, giáo viên xem chi tiết bài.
 
 **Chưa kiểm chứng trong môi trường phát triển:** triển khai thật trên Vercel + Supabase (cần tài khoản của nhà trường). Hãy chạy thử theo mục 7 và một bài kiểm tra thử nghiệm trước khi dùng cho bài kiểm tra chính thức.
 
 ---
 
-## 10. Giới hạn cần biết
+## 10. Quy mô ~11 lớp / 700 học sinh
+
+- **Cùng vùng máy chủ:** `vercel.json` đặt hàm API ở vùng `sin1` (Singapore), trùng vùng Supabase `ap-southeast-1`. Nếu Supabase ở vùng khác, sửa `regions` cho khớp, vì mỗi truy vấn đi xa sẽ chậm thêm hàng trăm mili giây.
+- **Kết nối CSDL:** luôn dùng *Transaction pooler* (cổng 6543). Mỗi phiên bản hàm giữ tối đa 3 kết nối (đổi bằng biến `DB_POOL_MAX` nếu cần).
+- **Chỉ mục:** `supabase/migrations/0002_scale.sql` thêm chỉ mục cho các bảng bài làm, vi phạm, chấm điểm. Chạy lại quy trình *Actions → Khởi tạo CSDL* (hoặc dán tệp này vào SQL Editor của Supabase) sau khi cập nhật mã.
+- **Sinh đề và chấm bài** ghi toàn bộ câu hỏi/kết quả của một bài trong một câu lệnh; khóa theo đề chỉ giữ trong lúc chọn câu.
+- **Đăng kí theo phòng máy:** cả phòng máy thường chung một địa chỉ IP, nên giới hạn đăng kí là 300 lần/giờ/IP.
+- **Đã đo trên máy phát triển** (một tiến trình Node, PostgreSQL cục bộ), 700 học sinh cùng một đề 20 câu, tất cả thao tác gửi cùng lúc: bắt đầu thi xong trong 6,2 giây (700 mã đề khác nhau), tải đề p95 0,7 giây, lưu tự động p95 0,45 giây, chạy thử SQL p95 0,8 giây, nộp và chấm cả 700 bài trong 11,3 giây; 0 lỗi. Trên Vercel các yêu cầu được chia cho nhiều phiên bản hàm nên phần tính toán (băm mật khẩu, chạy SQL, chấm) song song hơn; phần chưa đo được là độ trễ thật giữa Vercel và Supabase gói Nano. Nên cho từng lớp (40–65 học sinh) thi theo ca thay vì cả 700 em bấm cùng một giây.
+- **Gói Supabase Nano** (miễn phí): đủ cho số lượng bản ghi này (700 học sinh × vài chục đề vẫn dưới 100 MB), nhưng dự án miễn phí sẽ tạm dừng sau 7 ngày không có truy cập – mở trang web trước buổi thi để đánh thức.
+
+## 11. Giới hạn cần biết
 
 - Giám sát rời trang chỉ là **công cụ hỗ trợ**. Trình duyệt không thể phát hiện mọi hình thức gian lận (ví dụ thiết bị thứ hai); một số tình huống hợp lệ (thông báo hệ thống, hộp thoại in…) có thể bị ghi nhận – giáo viên có thể hủy vi phạm, đổi mức trừ có ghi lí do.
 - Âm thanh và thông báo cảnh báo phụ thuộc quyền trình duyệt (học sinh cần cho phép thông báo khi vào phòng thi).
@@ -163,7 +173,7 @@ Kết quả lần chạy gần nhất trong môi trường phát triển: **17/1
 
 ---
 
-## 11. Cấu trúc thư mục
+## 12. Cấu trúc thư mục
 
 ```
 api/index.ts                 Hàm Vercel (gọi server/index.ts)

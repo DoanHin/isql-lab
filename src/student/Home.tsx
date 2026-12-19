@@ -1,75 +1,145 @@
 import { Link } from 'react-router-dom';
-import { BookOpenCheck, ClipboardCheck, Database, BarChart3, UserCircle2, Target, CheckCircle2, Code2, Layers } from 'lucide-react';
+import { BookOpenCheck, ClipboardCheck, ListChecks, ToggleLeft, Code2, ArrowRight, Clock, Play, Trophy, Flame, CheckCircle2, CalendarClock } from 'lucide-react';
 import { useAuth } from '../auth';
 import { useApi } from '../ui/useApi';
-import { ErrorBox, PageLoading, Progress, Stat } from '../ui/kit';
+import { ErrorBox, PageLoading } from '../ui/kit';
 import { fmtDate, fmtNum } from '../api';
 
-const CARDS = [
-  { to: '/app/practice', title: 'Luyện tập', desc: 'Trắc nghiệm, đúng/sai và thực hành SQL không giới hạn.', icon: BookOpenCheck, color: 'from-brand-500 to-brand-600' },
-  { to: '/app/exams', title: 'Kiểm tra', desc: 'Làm các bài kiểm tra giáo viên đã giao cho lớp.', icon: ClipboardCheck, color: 'from-teal-500 to-teal-600' },
-  { to: '/app/databases', title: 'Kho CSDL', desc: 'Xem cấu trúc, quan hệ và dữ liệu của 20 bộ CSDL mẫu.', icon: Database, color: 'from-sky-500 to-cyan-600' },
-  { to: '/app/results', title: 'Kết quả học tập', desc: 'Theo dõi tiến độ luyện tập và điểm kiểm tra.', icon: BarChart3, color: 'from-indigo-500 to-brand-600' },
-  { to: '/app/account', title: 'Thông tin tài khoản', desc: 'Xem thông tin cá nhân và đổi mật khẩu.', icon: UserCircle2, color: 'from-slate-500 to-slate-700' },
-];
+function Ring({ value, size = 112 }: { value: number; size?: number }) {
+  const r = (size - 12) / 2;
+  const c = 2 * Math.PI * r;
+  const v = Math.max(0, Math.min(1, value));
+  return (
+    <svg width={size} height={size} className="-rotate-90">
+      <circle cx={size / 2} cy={size / 2} r={r} stroke="rgba(255,255,255,0.2)" strokeWidth={10} fill="none" />
+      <circle cx={size / 2} cy={size / 2} r={r} stroke="white" strokeWidth={10} fill="none" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - v)} style={{ transition: 'stroke-dashoffset .8s' }} />
+    </svg>
+  );
+}
+
+function Bar({ value, className = 'bg-brand-500' }: { value: number; className?: string }) {
+  return <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100"><div className={`h-full rounded-full ${className}`} style={{ width: `${Math.max(0, Math.min(100, value * 100))}%` }} /></div>;
+}
 
 export default function Home() {
   const { user } = useAuth();
-  const { data, error, loading, reload } = useApi<any>('/student/home');
+  const home = useApi<any>('/student/home');
+  const exams = useApi<any[]>('/exams/available');
+  const topics = useApi<any[]>('/practice/topics');
   const h = new Date().getHours();
   const greet = h < 11 ? 'Chào buổi sáng' : h < 14 ? 'Chào buổi trưa' : h < 18 ? 'Chào buổi chiều' : 'Chào buổi tối';
+  const d = home.data;
+  const open = (exams.data || []).filter((e) => e.active_attempt_id || (e.phase === 'ongoing' && e.remaining > 0));
+  const upcoming = (exams.data || []).filter((e) => e.phase === 'scheduled');
+  const mcq = topics.data?.reduce((s, t) => s + t.mcq_count, 0);
+  const tf = topics.data?.reduce((s, t) => s + t.tf_count, 0);
+
+  const practice = [
+    { to: '/app/practice/mcq', title: 'Trắc nghiệm', desc: '4 lựa chọn, có giải thích', icon: ListChecks, meta: mcq !== undefined ? `${mcq} câu` : '', color: 'from-brand-500 to-indigo-500' },
+    { to: '/app/practice/tf', title: 'Đúng / Sai', desc: 'Mỗi câu 4 ý a, b, c, d', icon: ToggleLeft, meta: tf !== undefined ? `${tf} câu` : '', color: 'from-violet-500 to-fuchsia-500' },
+    { to: '/app/practice/sql', title: 'Thực hành SQL', desc: 'Viết lệnh, chấm tự động', icon: Code2, meta: d ? `${d.sql_solved}/${d.sql_total} bài` : '', color: 'from-teal-500 to-emerald-500' },
+  ];
+
   return (
-    <div className="space-y-6">
-      <div className="overflow-hidden rounded-2xl bg-gradient-to-r from-brand-600 via-brand-500 to-teal-500 p-6 text-white shadow">
-        <div className="text-sm opacity-90">{greet},</div>
-        <div className="mt-1 text-2xl font-bold">{user?.full_name || user?.username}</div>
-        <div className="mt-2 flex flex-wrap gap-2 text-sm">
-          {user?.role === 'admin' ? <span className="rounded-full bg-white/20 px-3 py-1">Đang xem giao diện học sinh với vai trò giáo viên</span> : <>
-            <span className="rounded-full bg-white/20 px-3 py-1">Lớp {user?.class_name}</span>
-            <span className="rounded-full bg-white/20 px-3 py-1">STT {user?.seq_no}</span>
-            <span className="rounded-full bg-white/20 px-3 py-1">@{user?.username}</span>
-          </>}
-        </div>
-      </div>
-
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-        {CARDS.map((c) => (
-          <Link key={c.to} to={c.to} className="card group p-4 transition hover:-translate-y-0.5 hover:shadow-md">
-            <div className={`mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br ${c.color} text-white`}><c.icon className="h-5 w-5" /></div>
-            <div className="font-semibold text-slate-900 group-hover:text-brand-700">{c.title}</div>
-            <div className="mt-1 text-xs text-slate-500">{c.desc}</div>
-          </Link>
-        ))}
-      </div>
-
-      {loading ? <PageLoading /> : error ? <ErrorBox error={error} onRetry={reload} /> : data && (
-        <>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <Stat label="Câu lý thuyết đã làm" value={data.answered} icon={<Layers className="h-5 w-5" />} hint={`${data.q_done}/${data.q_total} câu khác nhau`} />
-            <Stat label="Tỷ lệ đúng" tone="emerald" value={data.answered ? `${fmtNum((data.correct / data.answered) * 100, 0)}%` : '—'} icon={<CheckCircle2 className="h-5 w-5" />} hint={`${data.correct} câu đúng hoàn toàn`} />
-            <Stat label="Bài SQL đã giải" tone="teal" value={`${data.sql_solved}/${data.sql_total}`} icon={<Code2 className="h-5 w-5" />} hint={`${data.sql_checks} lần kiểm tra đáp án`} />
-            <Stat label="Mức độ hoàn thành" tone="amber" value={`${fmtNum(data.completion * 100, 1)}%`} icon={<Target className="h-5 w-5" />} hint={`${data.sessions} phiên luyện tập`} />
+    <div className="space-y-8">
+      {/* Lời chào + hành động chính */}
+      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-navy-900 via-brand-700 to-teal-600 p-6 text-white shadow-xl sm:p-8">
+        <div className="relative flex flex-wrap items-center justify-between gap-6">
+          <div className="min-w-0">
+            <div className="text-sm text-white/75">{greet} 👋</div>
+            <h1 className="mt-1 text-2xl font-bold text-white sm:text-3xl">{user?.full_name || user?.username}</h1>
+            <div className="mt-2 text-sm text-white/80">{user?.role === 'admin' ? 'Đang xem giao diện học sinh với vai trò giáo viên' : `Lớp ${user?.class_name} · STT ${user?.seq_no}`}</div>
+            <div className="mt-6 flex flex-wrap gap-3">
+              <Link to="/app/practice" className="btn bg-white px-5 py-2.5 text-brand-700 shadow hover:bg-brand-50"><BookOpenCheck className="h-4 w-4" /> Luyện tập ngay</Link>
+              <Link to="/app/exams" className="btn border border-white/40 bg-white/10 px-5 py-2.5 text-white hover:bg-white/20">
+                <ClipboardCheck className="h-4 w-4" /> Bài kiểm tra
+                {open.length > 0 && <span className="ml-1 rounded-full bg-amber-400 px-2 py-0.5 text-xs font-bold text-navy-900">{open.length} đang mở</span>}
+              </Link>
+            </div>
           </div>
-          <div className="grid gap-4 lg:grid-cols-2">
-            <div className="card p-5">
-              <div className="mb-3 font-semibold">Tiến độ chung</div>
-              <div className="space-y-3 text-sm">
-                <div><div className="mb-1 flex justify-between"><span>Ngân hàng câu hỏi lý thuyết</span><span>{data.q_done}/{data.q_total}</span></div><Progress value={data.q_total ? data.q_done / data.q_total : 0} /></div>
-                <div><div className="mb-1 flex justify-between"><span>Bài tập SQL</span><span>{data.sql_solved}/{data.sql_total}</span></div><Progress tone="teal" value={data.sql_total ? data.sql_solved / data.sql_total : 0} /></div>
+          {d && (
+            <div className="flex items-center gap-4 rounded-2xl bg-white/10 p-4 backdrop-blur">
+              <div className="relative">
+                <Ring value={d.completion} />
+                <div className="absolute inset-0 flex flex-col items-center justify-center"><div className="text-2xl font-bold">{fmtNum(d.completion * 100, 0)}%</div><div className="text-[11px] text-white/70">hoàn thành</div></div>
+              </div>
+              <div className="space-y-2 text-sm">
+                <div className="flex items-center gap-2"><Flame className="h-4 w-4 text-amber-300" /> {d.sessions} phiên luyện tập</div>
+                <div className="flex items-center gap-2"><CheckCircle2 className="h-4 w-4 text-emerald-300" /> {d.answered ? `${fmtNum((d.correct / d.answered) * 100, 0)}% câu trả lời đúng` : 'Chưa trả lời câu nào'}</div>
+                <div className="flex items-center gap-2"><Code2 className="h-4 w-4 text-teal-200" /> {d.sql_solved} bài SQL đã giải</div>
               </div>
             </div>
-            <div className="card p-5">
-              <div className="mb-3 font-semibold">Kết quả kiểm tra gần đây</div>
-              {data.exams.length === 0 ? <div className="text-sm text-slate-400">Chưa có kết quả kiểm tra được công bố.</div> : (
-                <ul className="divide-y text-sm">
-                  {data.exams.map((e: any, i: number) => (
-                    <li key={i} className="flex items-center justify-between py-2"><div><div className="font-medium">{e.title}</div><div className="text-xs text-slate-500">{fmtDate(e.submitted_at)}</div></div><div className="font-bold text-brand-700">{fmtNum(e.final_score)}/{fmtNum(e.total_points)}</div></li>
-                  ))}
-                </ul>
-              )}
+          )}
+        </div>
+      </section>
+
+      {/* Bài kiểm tra đang mở */}
+      {open.length > 0 && (
+        <section>
+          <h2 className="mb-3 text-lg font-bold">Bài kiểm tra đang mở</h2>
+          <div className="grid gap-3 md:grid-cols-2">
+            {open.map((e) => (
+              <Link key={e.id} to="/app/exams" className="group flex items-center gap-4 rounded-2xl border-2 border-emerald-200 bg-emerald-50/60 p-4 transition hover:border-emerald-400 hover:bg-emerald-50">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-emerald-500 text-white"><Play className="h-5 w-5" /></div>
+                <div className="min-w-0 flex-1">
+                  <div className="truncate font-semibold text-slate-900">{e.title}</div>
+                  <div className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-slate-600"><span className="flex items-center gap-1"><Clock className="h-3.5 w-3.5" />{e.duration_minutes} phút</span>{e.close_at && <span>Đóng lúc {fmtDate(e.close_at)}</span>}</div>
+                </div>
+                <span className="text-sm font-semibold text-emerald-700 group-hover:underline">{e.active_attempt_id ? 'Tiếp tục' : 'Vào thi'}</span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Luyện tập nhanh */}
+      <section>
+        <div className="mb-3 flex items-end justify-between"><h2 className="text-lg font-bold">Luyện tập</h2><Link to="/app/practice" className="text-sm font-medium text-brand-600 hover:underline">Xem tất cả</Link></div>
+        <div className="grid gap-4 sm:grid-cols-3">
+          {practice.map((p) => (
+            <Link key={p.to} to={p.to} className="group relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:-translate-y-1 hover:shadow-lg">
+              <div className={`absolute -right-8 -top-8 h-28 w-28 rounded-full bg-gradient-to-br ${p.color} opacity-10 transition group-hover:opacity-20`} />
+              <div className={`flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br ${p.color} text-white shadow-md`}><p.icon className="h-6 w-6" /></div>
+              <div className="mt-4 text-lg font-bold text-slate-900">{p.title}</div>
+              <div className="text-sm text-slate-500">{p.desc}</div>
+              <div className="mt-4 flex items-center justify-between text-sm"><span className="font-medium text-slate-400">{p.meta}</span><ArrowRight className="h-5 w-5 text-slate-300 transition group-hover:translate-x-1 group-hover:text-brand-600" /></div>
+            </Link>
+          ))}
+        </div>
+      </section>
+
+      {home.loading ? <PageLoading /> : home.error ? <ErrorBox error={home.error} onRetry={home.reload} /> : d && (
+        <section className="grid gap-4 lg:grid-cols-5">
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-2">
+            <h2 className="mb-4 font-bold">Tiến độ của bạn</h2>
+            <div className="space-y-4 text-sm">
+              <div><div className="mb-1.5 flex justify-between"><span className="text-slate-600">Câu hỏi lý thuyết</span><span className="font-semibold">{d.q_done}<span className="text-slate-400">/{d.q_total}</span></span></div><Bar value={d.q_total ? d.q_done / d.q_total : 0} /></div>
+              <div><div className="mb-1.5 flex justify-between"><span className="text-slate-600">Bài tập SQL</span><span className="font-semibold">{d.sql_solved}<span className="text-slate-400">/{d.sql_total}</span></span></div><Bar value={d.sql_total ? d.sql_solved / d.sql_total : 0} className="bg-teal-500" /></div>
+              <div><div className="mb-1.5 flex justify-between"><span className="text-slate-600">Tỷ lệ trả lời đúng</span><span className="font-semibold">{d.answered ? `${fmtNum((d.correct / d.answered) * 100, 0)}%` : '—'}</span></div><Bar value={d.answered ? d.correct / d.answered : 0} className="bg-emerald-500" /></div>
             </div>
           </div>
-        </>
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-3">
+            <div className="mb-4 flex items-center justify-between"><h2 className="font-bold">Điểm kiểm tra gần đây</h2><Link to="/app/results" className="text-sm font-medium text-brand-600 hover:underline">Kết quả học tập</Link></div>
+            {d.exams.length === 0 ? (
+              <div className="flex flex-col items-center gap-2 py-6 text-center text-sm text-slate-400"><Trophy className="h-8 w-8 text-slate-300" />Chưa có kết quả kiểm tra được công bố.
+                {upcoming.length > 0 && <span className="flex items-center gap-1 text-slate-500"><CalendarClock className="h-4 w-4" /> Sắp tới: {upcoming[0].title} ({fmtDate(upcoming[0].open_at)})</span>}
+              </div>
+            ) : (
+              <ul className="space-y-2">
+                {d.exams.map((e: any, i: number) => {
+                  const pct = e.total_points ? e.final_score / e.total_points : 0;
+                  return (
+                    <li key={i} className="flex items-center gap-3 rounded-xl bg-slate-50 px-4 py-3">
+                      <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-sm font-bold text-white ${pct >= 0.8 ? 'bg-emerald-500' : pct >= 0.5 ? 'bg-brand-500' : 'bg-amber-500'}`}>{fmtNum(e.final_score, 1)}</div>
+                      <div className="min-w-0 flex-1"><div className="truncate font-medium">{e.title}</div><div className="text-xs text-slate-500">{fmtDate(e.submitted_at)}</div></div>
+                      <div className="text-sm text-slate-500">/{fmtNum(e.total_points)}</div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        </section>
       )}
     </div>
   );

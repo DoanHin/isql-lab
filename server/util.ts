@@ -16,6 +16,8 @@ export async function rateLimit(bucket: string, limit: number, windowSec: number
       hits = case when rate_limits.window_start < now() - make_interval(secs => ${windowSec}) then 1 else rate_limits.hits + 1 end,
       window_start = case when rate_limits.window_start < now() - make_interval(secs => ${windowSec}) then now() else rate_limits.window_start end
     returning hits`;
+  // Thỉnh thoảng dọn các bộ đếm đã cũ để bảng không phình to theo thời gian.
+  if (Math.random() < 0.005) db()`delete from rate_limits where window_start < now() - interval '1 day'`.catch(() => {});
   if (r.hits > limit) throw new HttpError(429, message);
 }
 
