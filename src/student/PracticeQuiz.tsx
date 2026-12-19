@@ -4,7 +4,7 @@ import { CheckCircle2, XCircle, ChevronLeft, ChevronRight, Play, RotateCcw, Trop
 import { post, LEVEL_LABEL } from '../api';
 import { useApi } from '../ui/useApi';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, ListChecks, ToggleLeft } from 'lucide-react';
+import { ArrowLeft, ListChecks, ToggleLeft, Lock } from 'lucide-react';
 import { Badge, ErrorBox, PageHeader, PageLoading, Progress, Spinner } from '../ui/kit';
 import { StudentHeader } from './StudentLayout';
 import { useToast } from '../ui/toast';
@@ -14,6 +14,7 @@ interface Q { id: string; code: string; content: string; level: string; topic_na
 export default function PracticeQuiz({ kind }: { kind: 'mcq' | 'tf' }) {
   const toast = useToast();
   const topics = useApi<any[]>('/practice/topics');
+  const settings = useApi<any>('/practice/settings');
   const [sel, setSel] = useState<number[]>([]);
   const [level, setLevel] = useState('');
   const [count, setCount] = useState(kind === 'mcq' ? 10 : 5);
@@ -27,7 +28,7 @@ export default function PracticeQuiz({ kind }: { kind: 'mcq' | 'tf' }) {
   const start = async () => {
     setBusy(true);
     try {
-      const r = await post('/practice/start', { kind, topicIds: sel, level: level || null, count });
+      const r = await post('/practice/start', { kind, topicIds: sel });
       setSession(r); setIdx(0); setChoice({}); setFeedback({}); setSummary(null);
     } catch (e: any) { toast(e.message, 'error'); } finally { setBusy(false); }
   };
@@ -47,50 +48,30 @@ export default function PracticeQuiz({ kind }: { kind: 'mcq' | 'tf' }) {
   const title = kind === 'mcq' ? 'Luyện tập trắc nghiệm 4 lựa chọn' : 'Luyện tập trắc nghiệm đúng/sai';
 
   if (!session) {
-    const max = kind === 'mcq' ? 50 : 20;
-    const presets = kind === 'mcq' ? [5, 10, 20, 30] : [3, 5, 10, 15];
-    const chip = (on: boolean) => clsx('rounded-full border px-4 py-1.5 text-sm font-medium transition', on ? 'border-brand-600 bg-brand-600 text-white shadow-sm' : 'border-slate-200 bg-white text-slate-600 hover:border-brand-300');
+    const st = settings.data;
+    const n = st ? (kind === 'mcq' ? st.mcq_count : st.tf_count) : null;
+    const open = st ? (kind === 'mcq' ? st.mcq_open : st.tf_open) : true;
+    const chapters = Array.from(new Set((topics.data || []).map((t) => t.chapter).filter(Boolean))) as string[];
+    const pick = (ch: string | null) => setSel(ch === null ? [] : (topics.data || []).filter((t) => t.chapter === ch).map((t) => t.id));
+    const selChapter = sel.length ? (topics.data || []).find((t) => t.id === sel[0])?.chapter : null;
+    const chip = (on: boolean) => clsx('rounded-xl border-2 px-4 py-3 text-left text-sm font-medium transition', on ? 'border-brand-500 bg-brand-50 text-brand-800' : 'border-slate-100 bg-slate-50 text-slate-700 hover:border-brand-200');
     return (
-      <div className="mx-auto max-w-4xl">
+      <div className="mx-auto max-w-3xl">
         <Link to="/app/practice" className="mb-3 inline-flex items-center gap-1 text-sm text-slate-500 hover:text-brand-600"><ArrowLeft className="h-4 w-4" /> Luyện tập</Link>
-        <StudentHeader icon={kind === 'mcq' ? <ListChecks /> : <ToggleLeft />} tone={kind === 'mcq' ? 'brand' : 'violet'} title={title} desc="Chọn phạm vi luyện tập. Hệ thống ưu tiên các câu bạn chưa làm." />
-        {topics.loading ? <PageLoading /> : topics.error ? <ErrorBox error={topics.error} onRetry={topics.reload} /> : (
-          <div className="space-y-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+        <StudentHeader icon={kind === 'mcq' ? <ListChecks /> : <ToggleLeft />} tone={kind === 'mcq' ? 'brand' : 'violet'} title={title}
+          desc={n ? `Mỗi lượt gồm ${n} câu lấy ngẫu nhiên, ưu tiên câu bạn chưa làm.` : 'Mỗi lượt gồm các câu lấy ngẫu nhiên.'} />
+        {topics.loading || settings.loading ? <PageLoading /> : topics.error ? <ErrorBox error={topics.error} onRetry={topics.reload} /> : !open ? (
+          <div className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-center text-amber-800"><Lock className="mx-auto mb-2 h-8 w-8" />Giáo viên chưa mở phần luyện tập này.</div>
+        ) : (
+          <div className="space-y-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
             <div>
-              <div className="mb-2 flex items-center justify-between">
-                <div className="font-semibold text-slate-800">1. Chủ đề</div>
-                <button className="text-xs font-medium text-brand-600 hover:underline" onClick={() => setSel([])}>{sel.length ? `Bỏ chọn (${sel.length})` : 'Đang chọn: tất cả chủ đề'}</button>
-              </div>
-              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                {topics.data!.map((t) => {
-                  const n = kind === 'mcq' ? t.mcq_count : t.tf_count;
-                  const on = sel.includes(t.id);
-                  return (
-                    <button key={t.id} disabled={!n} onClick={() => setSel((s) => on ? s.filter((x) => x !== t.id) : [...s, t.id])}
-                      className={clsx('flex items-center gap-3 rounded-xl border-2 px-3 py-2.5 text-left text-sm transition disabled:opacity-40', on ? 'border-brand-500 bg-brand-50' : 'border-slate-100 bg-slate-50 hover:border-brand-200')}>
-                      <span className={clsx('flex h-5 w-5 shrink-0 items-center justify-center rounded-md border-2', on ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-300 bg-white')}>{on && <CheckCircle2 className="h-3.5 w-3.5" />}</span>
-                      <span className="min-w-0"><span className="block font-medium text-slate-800">{t.name}</span><span className="text-xs text-slate-500">{n} câu</span></span>
-                    </button>
-                  );
-                })}
+              <div className="mb-2 font-semibold text-slate-800">Phạm vi (không bắt buộc)</div>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <button className={chip(!sel.length)} onClick={() => pick(null)}>Tất cả các bài</button>
+                {chapters.map((ch) => <button key={ch} className={chip(selChapter === ch)} onClick={() => pick(ch)}>{ch}</button>)}
               </div>
             </div>
-            <div className="grid gap-6 lg:grid-cols-[3fr_2fr]">
-              <div>
-                <div className="mb-2 font-semibold text-slate-800">2. Mức độ</div>
-                <div className="flex flex-wrap gap-2">
-                  {[['', 'Tất cả'], ['NB', 'Nhận biết'], ['TH', 'Thông hiểu'], ['VD', 'Vận dụng']].map(([v, l]) => <button key={v} className={chip(level === v)} onClick={() => setLevel(v)}>{l}</button>)}
-                </div>
-              </div>
-              <div>
-                <div className="mb-2 font-semibold text-slate-800">3. Số câu</div>
-                <div className="flex flex-wrap items-center gap-2">
-                  {presets.map((n) => <button key={n} className={chip(count === n)} onClick={() => setCount(n)}>{n}</button>)}
-                  <input className="input w-20 rounded-full text-center" type="number" min={1} max={max} value={count} onChange={(e) => setCount(Math.max(1, Math.min(max, Number(e.target.value) || 1)))} aria-label="Số câu" />
-                </div>
-              </div>
-            </div>
-            <button className="btn-primary w-full rounded-xl py-3 text-base" disabled={busy} onClick={start}>{busy ? <Spinner /> : <Play className="h-5 w-5" />} Bắt đầu luyện tập</button>
+            <button className="btn-primary w-full rounded-xl py-3.5 text-base" disabled={busy} onClick={start}>{busy ? <Spinner /> : <Play className="h-5 w-5" />} Bắt đầu {n ? `${n} câu ngẫu nhiên` : ''}</button>
           </div>
         )}
       </div>

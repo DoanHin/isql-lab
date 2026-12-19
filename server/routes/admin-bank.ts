@@ -223,12 +223,23 @@ route('POST', '/admin/questions/import', 'admin', async (ctx) => {
 
 // =================== BỘ CSDL & CÂU HỎI SQL ===================
 route('GET', '/admin/sets', 'admin', async () => {
-  return db()`select ds.id, ds.code, ds.name, ds.description, ds.status, ds.updated_at,
+  return db()`select ds.id, ds.code, ds.name, ds.description, ds.status, ds.updated_at, ds.practice_open,
     (select count(*)::int from sql_tasks t where t.database_set_id = ds.id) as tasks,
     (select count(*)::int from sql_tasks t where t.database_set_id = ds.id and t.verified and t.status = 'active') as active_tasks,
     (select count(*)::int from sql_test_cases c where c.database_set_id = ds.id and not c.is_public) as hidden_cases,
     jsonb_array_length(coalesce(ds.diagram->'tables', '[]'::jsonb)) as table_count
     from database_sets ds order by ds.id`;
+});
+
+// Giáo viên mở/khóa thực hành SQL cho học sinh theo từng bộ CSDL (mặc định khóa).
+route('POST', '/admin/sets/practice', 'admin', async (ctx) => {
+  const open = ctx.body?.open === true;
+  const ids: number[] = Array.isArray(ctx.body?.ids) ? ctx.body.ids.map(Number).filter((x: number) => Number.isInteger(x) && x > 0) : [];
+  const all = ctx.body?.all === true;
+  if (!all && !ids.length) throw new HttpError(400, 'Chưa chọn bộ CSDL nào.');
+  const r = await db()`update database_sets set practice_open = ${open} where ${all ? db()`true` : db()`id = any(${ids})`} returning id`;
+  await logActivity(ctx, open ? 'dbset.practice_open' : 'dbset.practice_close', all ? 'tất cả' : ids.join(', '), { count: r.length });
+  return { ok: true, updated: r.length };
 });
 
 route('GET', '/admin/sets/:id', 'admin', async (ctx) => {
@@ -432,7 +443,7 @@ route('POST', '/admin/sets/:id/tasks', 'admin', async (ctx) => {
   const [s] = await db()`select code from database_sets where id = ${setId}`;
   if (!s) throw new HttpError(404, 'Không tìm thấy bộ CSDL.');
   const [{ m }] = await db()`select coalesce(max(sort_order), 0)::int as m from sql_tasks where database_set_id = ${setId}`;
-  const [topic] = await db()`select id from topics where code = 'T10'`;
+  const [topic] = await db()`select id from topics where code = 'B14'`;
   let code = `SQL-${s.code}-${String(m + 1).padStart(2, '0')}`;
   const [dup] = await db()`select 1 from sql_tasks where code = ${code}`;
   if (dup) code += '-' + Date.now().toString(36).slice(-4);

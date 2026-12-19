@@ -119,15 +119,15 @@ run('iSQL Lab – kiểm thử quy trình', () => {
       title: 'Kiểm tra giữa kỳ – CSDL', kind: 'midterm', open_at: new Date(now - 60_000).toISOString(), close_at: new Date(now + 3600_000).toISOString(),
       duration_minutes: 45, access_code: 'ABC123', max_attempts: 1, total_points: 10, class_ids: [classId],
       config: {
-        matrix: { mcq: [{ topicIds: [t('T10')], level: null, count: 4 }, { topicIds: [t('T06'), t('T07')], level: 'TH', count: 3 }, { topicIds: [], level: 'NB', count: 3 }], tf: [{ topicIds: [], level: null, count: 2 }], sql: { slots: ['select', 'where', 'where_combo', 'order_by', 'join', 'update_delete'] } },
+        matrix: { mcq: [{ topicIds: [t('B14')], level: null, count: 4 }, { topicIds: [t('B13')], level: 'TH', count: 3 }, { topicIds: [], level: 'NB', count: 3 }], tf: [{ topicIds: [], level: null, count: 2 }], sql: { slots: ['select', 'where', 'where_combo', 'order_by', 'join', 'update_delete'] } },
         mcq_points: 4, tf_points: 2, sql_points: 4, tf_scoring: 'ladder', sql_scoring: 'proportional', proctoring_enabled: true, lock_penalty: 0.5,
       },
     };
     // ma trận vượt quá ngân hàng → không cho phát hành, báo rõ hạng mục thiếu
-    const tooMany = await admin.post('/admin/exams', { ...base, title: 'Đề quá lớn', config: { ...base.config, matrix: { ...base.config.matrix, mcq: [{ topicIds: [t('T10')], level: 'VD', count: 50 }] } } });
+    const tooMany = await admin.post('/admin/exams', { ...base, title: 'Đề quá lớn', config: { ...base.config, matrix: { ...base.config.matrix, mcq: [{ topicIds: [t('B14')], level: 'VD', count: 200 }] } } });
     const rel = await admin.post(`/admin/exams/${tooMany.data.id}/release`);
     expect(rel.status).toBe(400);
-    expect(rel.data.data.problems.join(' ')).toMatch(/Thiếu câu trắc nghiệm \[Ngôn ngữ SQL – Vận dụng\]: cần 50/);
+    expect(rel.data.data.problems.join(' ')).toMatch(/Thiếu câu trắc nghiệm \[Bài 14\. SQL – Ngôn ngữ truy vấn có cấu trúc – Vận dụng\]: cần 200/);
     // đề hợp lệ
     const c = await admin.post('/admin/exams', base);
     expect(c.status).toBe(200);
@@ -159,7 +159,7 @@ run('iSQL Lab – kiểm thử quy trình', () => {
     expect(['update', 'delete']).toContain(sa[5]); expect(['update', 'delete']).toContain(sb[5]);
     expect(a.data.attempt.variant_code).not.toBe(b.data.attempt.variant_code);
     // phân bố chủ đề/mức độ giống nhau
-    const dist = async (id: string) => (await sql()`select snapshot->>'topic_name' as t, snapshot->>'level' as l from attempt_questions where attempt_id = ${id} and section = 'mcq'`).map((r: any) => r.t === 'Ngôn ngữ SQL' ? 'SQL' : r.l).sort();
+    const dist = async (id: string) => (await sql()`select snapshot->>'topic_name' as t, snapshot->>'level' as l from attempt_questions where attempt_id = ${id} and section = 'mcq'`).map((r: any) => r.t === 'Bài 14. SQL – Ngôn ngữ truy vấn có cấu trúc' ? 'SQL' : r.l).sort();
     // mỗi đề có đúng 4 câu chủ đề SQL hoặc tương đương theo ma trận
     const da = await dist(attemptIds[0]); const db2 = await dist(attemptIds[1]);
     expect(da.filter((x: string) => x === 'SQL').length).toBeGreaterThanOrEqual(4);
@@ -240,6 +240,9 @@ run('iSQL Lab – kiểm thử quy trình', () => {
     const r = await students[0].post(`/attempts/${attemptIds[0]}/run`, { id: sqlQ.id, sql: 'SELECT * FROM users' });
     expect(r.data.error).toMatch(/Không tồn tại bảng "users"/);
     // vòng lặp vô hạn bị ngắt theo thời gian
+    // bộ CSDL chưa được giáo viên mở thì học sinh không chạy được
+    expect((await students[0].post('/practice/sql/run', { setId: 1, sql: 'SELECT 1' })).status).toBe(403);
+    expect((await admin.post('/admin/sets/practice', { ids: [1], open: true })).data.updated).toBe(1);
     const t0 = Date.now();
     const slow = await students[0].post('/practice/sql/run', { setId: 1, sql: 'SELECT count(*) FROM ca_si a, ca_si b, ca_si c, ca_si d, ca_si e, ca_si f, ca_si g, ca_si h, ca_si i, ca_si j, ca_si k' });
     expect(slow.data.ok).toBe(false); expect(Date.now() - t0).toBeLessThan(15000);
@@ -392,8 +395,18 @@ run('iSQL Lab – kiểm thử quy trình', () => {
 
   it('Luyện tập: trắc nghiệm, đúng/sai, SQL và chính sách xem lời giải', async () => {
     const s = students[0];
-    const p = await s.post('/practice/start', { kind: 'mcq', count: 5 });
+    // số câu mỗi lượt do giáo viên quy định (mặc định 20), học sinh không tự đổi được
+    const p20 = await s.post('/practice/start', { kind: 'mcq', count: 3 });
+    expect(p20.data.questions.length).toBe(20);
+    expect((await admin.put('/admin/settings', { practice: { mcq_open: true, tf_open: false, mcq_count: 5, tf_count: 5 } })).status).toBe(200);
+    expect((await s.post('/practice/start', { kind: 'tf' })).status).toBe(403);
+    const p = await s.post('/practice/start', { kind: 'mcq' });
     expect(p.data.questions.length).toBe(5);
+    // chỉ thấy bộ CSDL đã mở
+    const sets = (await s.get('/practice/sql/sets')).data;
+    expect(sets.map((x: any) => x.id)).toEqual([1]);
+    expect((await s.get('/practice/sql/sets/2')).status).toBe(403);
+    expect((await s.get('/practice/settings')).data).toMatchObject({ mcq_count: 5, tf_open: false, sql_open_sets: 1 });
     expect(JSON.stringify(p.data)).not.toContain('is_correct');
     const a = await s.post(`/practice/sessions/${p.data.sessionId}/answer`, { questionId: p.data.questions[0].id, choice: 'A' });
     expect(a.data).toHaveProperty('correctChoice');

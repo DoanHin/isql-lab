@@ -7,6 +7,7 @@ const TASK_TITLE: Record<string, string> = { select: 'Truy vấn dữ liệu', w
 import './env.js';
 import { db, closeDb } from '../server/db.js';
 import { TOPICS } from '../content/questions/topics.js';
+import { LESSONS, lessonOf } from '../content/questions/lessons.js';
 import { ALL_MCQ, ALL_TF } from '../content/questions/index.js';
 import { ALL_DATABASES } from '../content/databases/index.js';
 import { buildDatasets, diagram, schemaSql } from '../content/lib/dbdef.js';
@@ -19,10 +20,15 @@ const TF_LABELS = ['a', 'b', 'c', 'd'] as const;
 const levelDiff = (l: string) => (l === 'NB' ? 1 : l === 'TH' ? 2 : 3);
 
 console.log('→ Chủ đề');
-for (const t of TOPICS) {
-  await sql`insert into topics(code, name, description, sort_order) values (${t.code}, ${t.name}, ${t.description}, ${t.sort}) on conflict (code) do nothing`;
+// Chủ đề hiển thị = Bài 1–15 SGK. Thẻ cũ T20 (không thuộc Bài 1–15) được giữ ở trạng thái ẩn.
+for (const l of LESSONS) {
+  await sql`insert into topics(code, name, description, sort_order, chapter) values (${l.code}, ${l.name}, ${l.description}, ${l.sort}, ${l.chapter}) on conflict (code) do nothing`;
+}
+for (const t of TOPICS.filter((x) => x.code === 'T20')) {
+  await sql`insert into topics(code, name, description, sort_order, is_active) values (${t.code}, ${t.name}, ${t.description}, ${t.sort}, false) on conflict (code) do nothing`;
 }
 const topicId = new Map((await sql`select id, code from topics`).map((r) => [r.code, r.id]));
+const topicOf = (code: string, tag: string) => topicId.get(lessonOf(code, tag) ?? tag);
 
 // Không tạo lớp mẫu: lớp được tạo khi học sinh đăng ký và tự nhập tên lớp.
 
@@ -31,7 +37,7 @@ let added = 0;
 for (const { code, q } of ALL_MCQ()) {
   const [topic, level, content, opts, ans, expl] = q;
   const [row] = await sql`insert into questions(code, type, topic_id, level, difficulty, content, explanation, status, source)
-    values (${code}, 'mcq', ${topicId.get(topic)!}, ${level}, ${levelDiff(level)}, ${content}, ${expl}, 'active', 'seed')
+    values (${code}, 'mcq', ${topicOf(code, topic)!}, ${level}, ${levelDiff(level)}, ${content}, ${expl}, 'active', 'seed')
     on conflict (code) do nothing returning id`;
   if (!row) continue;
   added++;
@@ -44,7 +50,7 @@ added = 0;
 for (const { code, q } of ALL_TF()) {
   const [topic, level, content, sts] = q;
   const [row] = await sql`insert into questions(code, type, topic_id, level, difficulty, content, explanation, status, source)
-    values (${code}, 'tf', ${topicId.get(topic)!}, ${level}, ${levelDiff(level)}, ${content}, null, 'active', 'seed')
+    values (${code}, 'tf', ${topicOf(code, topic)!}, ${level}, ${levelDiff(level)}, ${content}, null, 'active', 'seed')
     on conflict (code) do nothing returning id`;
   if (!row) continue;
   added++;
@@ -53,7 +59,7 @@ for (const { code, q } of ALL_TF()) {
 console.log(`  thêm mới ${added} câu`);
 
 console.log('→ Bộ CSDL thực hành và câu hỏi SQL');
-const sqlTopic = topicId.get('T10')!;
+const sqlTopic = topicId.get('B14')!;
 for (const d of ALL_DATABASES) {
   const [exists] = await sql`select id from database_sets where code = ${d.code}`;
   if (exists) { console.log(`  ✓ ${d.name} (đã có)`); continue; }

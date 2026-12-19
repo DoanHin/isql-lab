@@ -3,7 +3,7 @@ import { db } from '../db.js';
 import { route, HttpError, int, str, uuid, isUuid } from '../http.js';
 import { hashPassword } from '../auth.js';
 import { xlsxResponse } from '../excel.js';
-import { getSetting, logActivity, setSetting } from '../util.js';
+import { getSetting, logActivity, setSetting, PRACTICE_DEFAULT } from '../util.js';
 import { sweepExpired } from '../exam/engine.js';
 
 const STATUS_LABEL: Record<string, string> = { pending: 'Chờ duyệt', approved: 'Đã duyệt', rejected: 'Bị từ chối', locked: 'Đã khóa' };
@@ -155,14 +155,25 @@ route('PUT', '/admin/topics/:id', 'admin', async (ctx) => {
 });
 
 // ---------- Cài đặt ----------
-route('GET', '/admin/settings', 'admin', async () => ({ solution_policy: await getSetting('solution_policy', { mode: 'after_attempts', attempts: 1 }), admin_username: process.env.ADMIN_USERNAME }));
+route('GET', '/admin/settings', 'admin', async () => ({
+  solution_policy: await getSetting('solution_policy', { mode: 'after_attempts', attempts: 1 }),
+  practice: await getSetting('practice', PRACTICE_DEFAULT),
+  admin_username: process.env.ADMIN_USERNAME,
+}));
 route('PUT', '/admin/settings', 'admin', async (ctx) => {
   const p = ctx.body?.solution_policy;
   if (p) {
     if (!['always', 'after_attempts', 'after_correct', 'never'].includes(p.mode)) throw new HttpError(400, 'Chế độ xem lời giải không hợp lệ.');
     await setSetting('solution_policy', { mode: p.mode, attempts: Math.max(1, Math.min(20, Number(p.attempts) || 1)) });
   }
-  await logActivity(ctx, 'settings.update', 'solution_policy', p);
+  const pr = ctx.body?.practice;
+  if (pr) {
+    await setSetting('practice', {
+      mcq_open: pr.mcq_open !== false, tf_open: pr.tf_open !== false,
+      mcq_count: Math.max(5, Math.min(50, Number(pr.mcq_count) || 20)), tf_count: Math.max(1, Math.min(20, Number(pr.tf_count) || 5)),
+    });
+  }
+  await logActivity(ctx, 'settings.update', pr ? 'practice' : 'solution_policy', pr || p);
   return { ok: true };
 });
 

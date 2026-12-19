@@ -2,10 +2,25 @@ import { db } from '../db.js';
 import { route, HttpError, int, str, uuid, isUuid } from '../http.js';
 import { gradeSql, runPublic, MODIFY_SKILLS } from '../sql/grader.js';
 import { loadSetSnapshot, publicTables, taskDatasets } from '../sql/sets.js';
-import { getSetting, rateLimit, shuffle, SKILL_LABEL } from '../util.js';
+import { getSetting, rateLimit, shuffle, SKILL_LABEL, PRACTICE_DEFAULT, type PracticeSettings } from '../util.js';
+
+const practiceSettings = async () => ({ ...PRACTICE_DEFAULT, ...(await getSetting<Partial<PracticeSettings>>('practice', PRACTICE_DEFAULT)) });
+
+/** Bộ CSDL học sinh được phép thực hành: giáo viên phải mở. Giáo viên xem thử thì luôn được. */
+async function assertSetOpen(setId: number, user: { role: string }) {
+  if (user.role === 'admin') return;
+  const [s] = await db()`select status, practice_open from database_sets where id = ${setId}`;
+  if (!s || s.status !== 'active' || !s.practice_open) throw new HttpError(403, 'Giáo viên chưa mở bộ CSDL này để thực hành.');
+}
+
+route('GET', '/practice/settings', 'student', async () => {
+  const p = await practiceSettings();
+  const [{ n }] = await db()`select count(*)::int as n from database_sets where status = 'active' and practice_open`;
+  return { ...p, sql_open_sets: n };
+});
 
 route('GET', '/practice/topics', 'student', async () => {
-  return db()`select t.id, t.code, t.name, t.description,
+  return db()`select t.id, t.code, t.name, t.description, t.chapter,
     (select count(*)::int from questions q where q.topic_id = t.id and q.type = 'mcq' and q.status = 'active') as mcq_count,
     (select count(*)::int from questions q where q.topic_id = t.id and q.type = 'tf' and q.status = 'active') as tf_count
     from topics t where t.is_active order by t.sort_order, t.id`;
@@ -16,7 +31,10 @@ route('POST', '/practice/start', 'student', async (ctx) => {
   const kind = ctx.body?.kind === 'tf' ? 'tf' : 'mcq';
   const topicIds: number[] = Array.isArray(ctx.body?.topicIds) ? ctx.body.topicIds.map(Number).filter((x: number) => Number.isInteger(x)) : [];
   const level = ['NB', 'TH', 'VD'].includes(ctx.body?.level) ? ctx.body.level : null;
-  const count = int(ctx.body?.count, 'Số câu', { min: 1, max: kind === 'tf' ? 20 : 50, def: 10 });
+  const ps = await practiceSettings();
+  if (ctx.user!.role !== 'admin' && !(kind === 'mcq' ? ps.mcq_open : ps.tf_open)) throw new HttpError(403, 'Giáo viên chưa mở phần luyện tập này.');
+  // Số câu mỗi lượt do giáo viên quy định (mặc định 20 câu trắc nghiệm, 5 câu đúng/sai), lấy ngẫu nhiên.
+  const count = kind === 'mcq' ? ps.mcq_count : ps.tf_count;
   await rateLimit(`practice:${ctx.user!.id}`, 30, 60);
   // ưu tiên câu học sinh chưa làm, sau đó ngẫu nhiên
   const rows = await db()`
@@ -85,14 +103,13 @@ route('GET', '/practice/sql/sets', 'student', async (ctx) => {
   return db()`select ds.id, ds.code, ds.name, ds.description, ds.diagram,
     (select count(*)::int from sql_tasks t where t.database_set_id = ds.id and t.status = 'active') as task_count,
     (select count(distinct pa.sql_task_id)::int from practice_answers pa join sql_tasks t on t.id = pa.sql_task_id where t.database_set_id = ds.id and pa.user_id = ${ctx.user!.id} and pa.is_correct) as solved
-    from database_sets ds where ds.status = 'active' order by ds.id`;
+    from database_sets ds where ds.status = 'active' ${ctx.user!.role === 'admin' ? db()`` : db()`and ds.practice_open`} order by ds.id`;
 });
 
 route('GET', '/practice/sql/sets/:id', 'student', async (ctx) => {
   const id = int(ctx.params.id, 'Mã bộ CSDL');
+  await assertSetOpen(id, ctx.user!);
   const snap = await loadSetSnapshot(id);
-  const [st] = await db()`select status from database_sets where id = ${id}`;
-  if (st.status !== 'active' && ctx.user!.role !== 'admin') throw new HttpError(404, 'Bộ CSDL không khả dụng.');
   const pub = snap.datasets.find((d) => d.isPublic);
   if (!pub) throw new HttpError(500, 'Bộ CSDL thiếu dữ liệu công khai.');
   const tasks = await db()`select t.id, t.code, t.title, t.prompt, t.skill, t.level, t.sort_order,
@@ -112,6 +129,7 @@ route('POST', '/practice/sql/run', 'student', async (ctx) => {
   const setId = int(ctx.body?.setId, 'Mã bộ CSDL');
   const sql = str(ctx.body?.sql, 'Câu lệnh SQL', { max: 5000 });
   const limit = Number(process.env.SQL_RATE_LIMIT_PER_MINUTE || 30);
+  await assertSetOpen(setId, ctx.user!);
   await rateLimit(`sqlrun:${ctx.user!.id}`, limit, 60, 'Bạn chạy SQL quá nhiều lần trong một phút. Vui lòng chờ giây lát.');
   const snap = await loadSetSnapshot(setId);
   const pub = snap.datasets.find((d) => d.isPublic)!;
@@ -125,6 +143,7 @@ route('POST', '/practice/sql/check', 'student', async (ctx) => {
   await rateLimit(`sqlrun:${ctx.user!.id}`, limit, 60, 'Bạn chạy SQL quá nhiều lần trong một phút. Vui lòng chờ giây lát.');
   const [t] = await db()`select * from sql_tasks where id = ${taskId} and status = 'active'`;
   if (!t) throw new HttpError(404, 'Không tìm thấy bài tập.');
+  await assertSetOpen(t.database_set_id, ctx.user!);
   const snap = await loadSetSnapshot(t.database_set_id);
   const datasets = await taskDatasets(snap, t.id);
   const r = await gradeSql({ skill: t.skill, schema: snap.schema, referenceSql: t.reference_sql, orderMatters: t.order_matters, orderKeys: t.order_keys }, datasets, sql);
@@ -139,8 +158,9 @@ route('POST', '/practice/sql/check', 'student', async (ctx) => {
 
 route('GET', '/practice/sql/tasks/:id/solution', 'student', async (ctx) => {
   const taskId = uuid(ctx.params.id, 'Mã bài tập');
-  const [t] = await db()`select reference_sql, status from sql_tasks where id = ${taskId}`;
+  const [t] = await db()`select reference_sql, status, database_set_id from sql_tasks where id = ${taskId}`;
   if (!t || t.status !== 'active') throw new HttpError(404, 'Không tìm thấy bài tập.');
+  await assertSetOpen(t.database_set_id, ctx.user!);
   const policy = await getSetting<{ mode: string; attempts?: number }>('solution_policy', { mode: 'after_attempts', attempts: 1 });
   if (ctx.user!.role !== 'admin') {
     const [r] = await db()`select count(*)::int as tries, bool_or(is_correct) as solved from practice_answers where user_id = ${ctx.user!.id} and sql_task_id = ${taskId}`;
@@ -162,8 +182,8 @@ route('GET', '/student/home', 'student', async (ctx) => {
       (select count(*)::int from practice_answers where user_id = ${uid} and question_id is not null and is_correct) as correct,
       (select count(distinct sql_task_id)::int from practice_answers where user_id = ${uid} and is_correct and sql_task_id is not null) as sql_solved,
       (select count(*)::int from practice_answers where user_id = ${uid} and sql_task_id is not null) as sql_checks,
-      (select count(*)::int from sql_tasks where status = 'active') as sql_total,
-      (select count(*)::int from questions where status = 'active') as q_total,
+      (select count(*)::int from sql_tasks st join database_sets ds on ds.id = st.database_set_id where st.status = 'active' and ds.status = 'active' and ds.practice_open) as sql_total,
+      (select count(*)::int from questions q join topics t on t.id = q.topic_id where q.status = 'active' and t.is_active) as q_total,
       (select count(distinct question_id)::int from practice_answers where user_id = ${uid} and question_id is not null) as q_done`;
   const exams = await db()`select e.title, a.final_score, e.total_points, a.submitted_at from exam_attempts a join exams e on e.id = a.exam_id
     where a.user_id = ${uid} and a.status <> 'in_progress' and e.results_published order by a.submitted_at desc limit 5`;
@@ -176,13 +196,8 @@ route('GET', '/student/results', 'student', async (ctx) => {
   const sessions = await db()`select id, kind, total, correct, completed, started_at, finished_at from practice_sessions where user_id = ${uid} order by started_at desc limit 50`;
   const byTopic = await db()`select t.name, count(*)::int as answered, count(*) filter (where pa.is_correct)::int as correct
     from practice_answers pa join questions q on q.id = pa.question_id join topics t on t.id = q.topic_id where pa.user_id = ${uid} group by t.name, t.sort_order order by t.sort_order`;
-  const sqlBySet = await db()`select ds.name, count(distinct st.id)::int as total,
-      count(distinct pa.sql_task_id) filter (where pa.is_correct)::int as solved
-    from database_sets ds join sql_tasks st on st.database_set_id = ds.id and st.status = 'active'
-    left join practice_answers pa on pa.sql_task_id = st.id and pa.user_id = ${uid}
-    where ds.status = 'active' group by ds.id, ds.name order by ds.id`;
   const exams = await db()`select a.id, e.title, a.variant_code, a.status, a.submit_type, a.submitted_at, a.violation_count, e.results_published, c.show_score_after_submit,
       case when e.results_published or c.show_score_after_submit then a.final_score end as final_score, e.total_points
     from exam_attempts a join exams e on e.id = a.exam_id join exam_configs c on c.exam_id = e.id where a.user_id = ${uid} and a.status <> 'in_progress' order by a.submitted_at desc`;
-  return { sessions, byTopic, sqlBySet, exams };
+  return { sessions, byTopic, exams };
 });

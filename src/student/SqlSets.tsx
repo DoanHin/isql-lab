@@ -19,7 +19,7 @@ export default function SqlSets() {
       <StudentHeader icon={<Code2 />} tone="teal" title="Thực hành SQL"
         desc={data ? `Chọn một bộ CSDL để luyện viết câu lệnh. Bạn đã giải ${solved}/${total} bài.` : 'Chọn một bộ CSDL để luyện viết câu lệnh SQL.'}
         actions={<div className="relative"><Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" /><input className="input w-64 rounded-full pl-9" placeholder="Tìm bộ CSDL..." value={q} onChange={(e) => setQ(e.target.value)} /></div>} />
-      {loading ? <PageLoading /> : error ? <ErrorBox error={error} onRetry={reload} /> : list.length === 0 ? <Empty text="Không tìm thấy bộ CSDL nào." /> : (
+      {loading ? <PageLoading /> : error ? <ErrorBox error={error} onRetry={reload} /> : list.length === 0 ? <Empty text={q ? 'Không tìm thấy bộ CSDL nào.' : 'Giáo viên chưa mở bộ CSDL nào để thực hành. Khi được mở, các bộ CSDL sẽ hiện ở đây.'} /> : (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {list.map((s, i) => {
             const pct = s.task_count ? s.solved / s.task_count : 0;
