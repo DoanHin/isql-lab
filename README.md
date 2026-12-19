@@ -22,12 +22,14 @@
 
 | Loại | Hiện có | Mục tiêu đề bài |
 |---|---|---|
-| Trắc nghiệm 4 lựa chọn | **480** (12 chủ đề × 40 câu) | 600 |
-| Đúng/sai 4 ý | **96** (12 chủ đề × 8 câu) | 300 |
+| Trắc nghiệm 4 lựa chọn | **635** (12 chủ đề CSDL × 40 câu + 7 chủ đề Tin học 11 khác × 20 câu + hướng nghiệp 15 câu) | 600 |
+| Đúng/sai 4 ý | **135** (12 chủ đề CSDL × 8 câu + 39 câu cho 8 chủ đề còn lại) | 300 |
 | Bài tập SQL | **300** (20 bộ CSDL × 15 bài, đều đã kiểm chứng) | 300 |
 | Bộ CSDL thực hành | **20** (mỗi bộ 3–5 bảng, 5–15 bản ghi/bảng, 1 bộ dữ liệu công khai + 3 bộ ẩn) | 20 |
 
-Ngân hàng trắc nghiệm/đúng-sai **chưa đủ** số lượng mục tiêu. Trang Tổng quan luôn hiển thị số thật. Giáo viên bổ sung bằng: *Ngân hàng câu hỏi → Tệp mẫu → Nhập Excel/JSON*, hoặc thêm đợt câu hỏi mới vào `content/questions/` (xem mục 8).
+Chủ đề theo chương trình Tin học 11: Hệ điều hành; Phần mềm nguồn mở và phần mềm chạy trên Internet; Bên trong máy tính; Kết nối máy tính với thiết bị số; Lưu trữ, chia sẻ và tìm kiếm thông tin trên Internet; Thư điện tử và mạng xã hội; Giao tiếp an toàn trên Internet; 12 chủ đề CSDL; Nghề quản trị CSDL.
+
+Trắc nghiệm đã vượt mục tiêu 600; câu đúng/sai **chưa đủ** 300. Trang Tổng quan luôn hiển thị số thật. Giáo viên bổ sung bằng: *Ngân hàng câu hỏi → Tệp mẫu → Nhập Excel/JSON*, hoặc thêm đợt câu hỏi mới vào `content/questions/` (xem mục 8).
 
 ---
 
@@ -62,7 +64,7 @@ Yêu cầu: Node.js ≥ 20, PostgreSQL (cài trên máy hoặc dùng luôn Supab
 npm install
 cp .env.example .env        # rồi sửa các giá trị trong .env
 npm run db:migrate          # tạo bảng trong CSDL quản lí
-npm run db:seed             # nạp chủ đề, lớp mẫu 11A1–11A6, câu hỏi, 20 bộ CSDL + 300 bài SQL (đã kiểm chứng)
+npm run db:seed             # nạp chủ đề, câu hỏi (lớp do học sinh tự nhập khi đăng kí), 20 bộ CSDL + 300 bài SQL (đã kiểm chứng)
 npm run setup:admin         # tạo/cập nhật tài khoản quản trị duy nhất (đọc ADMIN_USERNAME, ADMIN_INITIAL_PASSWORD)
 npm run dev                 # API: http://localhost:3001 · Giao diện: http://localhost:5173
 ```

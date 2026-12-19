@@ -146,7 +146,20 @@ export default function ExamEdit() {
             <Field label="Mã truy cập (tùy chọn)"><input className="input" value={f.access_code} onChange={(e) => setF({ ...f, access_code: e.target.value })} /></Field>
             <Field label="Tổng điểm"><input type="number" step="0.5" className="input" disabled={released} value={f.total_points} onChange={(e) => setF({ ...f, total_points: Number(e.target.value) })} /></Field>
             <div className="md:col-span-2"><div className="label">Lớp được làm bài</div>
-              <div className="flex flex-wrap gap-1.5">{meta.data.classes.map((cl: any) => { const on = f.class_ids.includes(cl.id); return <button key={cl.id} onClick={() => setF({ ...f, class_ids: on ? f.class_ids.filter((x: number) => x !== cl.id) : [...f.class_ids, cl.id] })} className={clsx('rounded-md border px-2.5 py-1 text-sm', on ? 'border-brand-500 bg-brand-50 text-brand-700' : 'border-slate-200')}>{cl.name}</button>; })}</div></div>
+              {(() => {
+                const list = (meta.data.classes as any[]).filter((cl) => cl.students > 0 || f.class_ids.includes(cl.id))
+                  .sort((a, b) => String(a.name).localeCompare(String(b.name), 'vi', { numeric: true }));
+                if (!list.length) return <div className="rounded-md bg-slate-50 px-3 py-2 text-sm text-slate-500">Chưa có lớp nào. Lớp sẽ xuất hiện khi học sinh đăng ký và nhập tên lớp.</div>;
+                return (
+                  <div className="flex flex-wrap gap-1.5">{list.map((cl) => { const on = f.class_ids.includes(cl.id); return (
+                    <button key={cl.id} type="button" title={`${cl.approved} học sinh đã duyệt / ${cl.students} đăng ký`} onClick={() => setF({ ...f, class_ids: on ? f.class_ids.filter((x: number) => x !== cl.id) : [...f.class_ids, cl.id] })}
+                      className={clsx('rounded-md border px-2.5 py-1 text-sm', on ? 'border-brand-500 bg-brand-50 text-brand-700' : 'border-slate-200')}>
+                      {cl.name} <span className="text-xs text-slate-400">({cl.approved})</span>
+                    </button>); })}
+                    {list.length > 1 && <button type="button" className="rounded-md px-2 py-1 text-xs font-medium text-brand-600 hover:underline" onClick={() => setF({ ...f, class_ids: f.class_ids.length === list.length ? [] : list.map((c) => c.id) })}>{f.class_ids.length === list.length ? 'Bỏ chọn tất cả' : 'Chọn tất cả'}</button>}
+                  </div>
+                );
+              })()}</div>
           </div>
 
           <div className="card space-y-4 p-5">

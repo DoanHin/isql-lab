@@ -59,7 +59,7 @@ run('iSQL Lab – kiểm thử quy trình', () => {
     server = createServer((req, res) => { handler(req, res); });
     await new Promise<void>((r) => server.listen(0, r));
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-    const [c] = await sql()`select id from classes where name = '11A1'`;
+    const [c] = await sql()`insert into classes(name) values ('11A1') on conflict (name) do update set name = excluded.name returning id`;
     classId = c.id;
   }, 120_000);
   afterAll(async () => { server?.close(); const { closeDb } = await import('../server/db.js'); await closeDb(); });
