@@ -24,6 +24,7 @@ function Bar({ value, className = 'bg-brand-500' }: { value: number; className?:
 export default function Home() {
   const { user } = useAuth();
   const home = useApi<any>('/student/home');
+  const pst = useApi<any>('/practice/settings').data;
   const exams = useApi<any[]>('/exams/available');
   const topics = useApi<any[]>('/practice/topics');
   const h = new Date().getHours();
@@ -35,9 +36,9 @@ export default function Home() {
   const tf = topics.data?.reduce((s, t) => s + t.tf_count, 0);
 
   const practice = [
-    { to: '/app/practice/mcq', title: 'Trắc nghiệm', desc: '4 lựa chọn, có giải thích', icon: ListChecks, meta: mcq !== undefined ? `${mcq} câu` : '', color: 'from-brand-500 to-indigo-500' },
-    { to: '/app/practice/tf', title: 'Đúng / Sai', desc: 'Mỗi câu 4 ý a, b, c, d', icon: ToggleLeft, meta: tf !== undefined ? `${tf} câu` : '', color: 'from-violet-500 to-fuchsia-500' },
-    { to: '/app/practice/sql', title: 'Thực hành SQL', desc: 'Viết lệnh, chấm tự động', icon: Code2, meta: d ? `${d.sql_solved}/${d.sql_total} bài` : '', color: 'from-teal-500 to-emerald-500' },
+    { to: '/app/practice/mcq', title: 'Trắc nghiệm', desc: pst ? `${pst.mcq_count} câu ngẫu nhiên mỗi lượt` : '4 lựa chọn, có giải thích', icon: ListChecks, meta: pst && !pst.mcq_open ? 'Giáo viên chưa mở' : mcq !== undefined ? `${mcq} câu` : '', color: 'from-brand-500 to-indigo-500' },
+    { to: '/app/practice/tf', title: 'Đúng / Sai', desc: 'Mỗi câu 4 ý a, b, c, d', icon: ToggleLeft, meta: pst && !pst.tf_open ? 'Giáo viên chưa mở' : tf !== undefined ? `${tf} câu` : '', color: 'from-violet-500 to-fuchsia-500' },
+    { to: '/app/practice/sql', title: 'Thực hành SQL', desc: 'Viết lệnh, chấm tự động', icon: Code2, meta: pst && !pst.sql_open_sets ? 'Giáo viên chưa mở' : d ? `${d.sql_solved}/${d.sql_total} bài` : '', color: 'from-teal-500 to-emerald-500' },
   ];
 
   return (
@@ -114,7 +115,7 @@ export default function Home() {
             <h2 className="mb-4 font-bold">Tiến độ của bạn</h2>
             <div className="space-y-4 text-sm">
               <div><div className="mb-1.5 flex justify-between"><span className="text-slate-600">Câu hỏi lý thuyết</span><span className="font-semibold">{d.q_done}<span className="text-slate-400">/{d.q_total}</span></span></div><Bar value={d.q_total ? d.q_done / d.q_total : 0} /></div>
-              <div><div className="mb-1.5 flex justify-between"><span className="text-slate-600">Bài tập SQL</span><span className="font-semibold">{d.sql_solved}<span className="text-slate-400">/{d.sql_total}</span></span></div><Bar value={d.sql_total ? d.sql_solved / d.sql_total : 0} className="bg-teal-500" /></div>
+              {d.sql_total > 0 && <div><div className="mb-1.5 flex justify-between"><span className="text-slate-600">Bài tập SQL</span><span className="font-semibold">{d.sql_solved}<span className="text-slate-400">/{d.sql_total}</span></span></div><Bar value={d.sql_total ? d.sql_solved / d.sql_total : 0} className="bg-teal-500" /></div>}
               <div><div className="mb-1.5 flex justify-between"><span className="text-slate-600">Tỷ lệ trả lời đúng</span><span className="font-semibold">{d.answered ? `${fmtNum((d.correct / d.answered) * 100, 0)}%` : '—'}</span></div><Bar value={d.answered ? d.correct / d.answered : 0} className="bg-emerald-500" /></div>
             </div>
           </div>

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Plus, Database } from 'lucide-react';
+import { Plus, Database, Lock, Unlock } from 'lucide-react';
 import { fileToText, post, fmtDate } from '../api';
 import { useApi } from '../ui/useApi';
 import { Badge, ErrorBox, Field, Modal, PageHeader, PageLoading, Spinner, Tabs } from '../ui/kit';
@@ -14,6 +14,9 @@ export default function DbSets() {
   const { data, error, loading, reload } = useApi<any[]>('/admin/sets');
   const [add, setAdd] = useState<any>(null);
   const [busy, setBusy] = useState(false);
+  const setOpen = async (body: any) => {
+    try { const r = await post('/admin/sets/practice', body); toast(body.open ? `Đã mở thực hành cho ${r.updated} bộ CSDL.` : `Đã khóa thực hành ${r.updated} bộ CSDL.`, 'success'); reload(); } catch (e: any) { toast(e.message, 'error'); }
+  };
   const create = async () => {
     setBusy(true);
     try {
@@ -25,15 +28,16 @@ export default function DbSets() {
   };
   return (
     <div>
-      <PageHeader title="Quản lý CSDL" desc="Các bộ CSDL dùng cho thực hành và phần SQL của đề kiểm tra. Mỗi bộ chạy trong SQLite cô lập, tách biệt hoàn toàn với CSDL hệ thống."
-        actions={<button className="btn-primary" onClick={() => setAdd({ mode: 'file', name: '', code: '', description: '', sql_file: '', schema_sql: '', seed_sql: '' })}><Plus className="h-4 w-4" /> Thêm bộ CSDL</button>} />
+      <PageHeader title="Quản lý CSDL" desc="Các bộ CSDL dùng cho thực hành và phần SQL của đề kiểm tra. Học sinh chỉ thực hành được bộ nào giáo viên mở (cột Học sinh thực hành); phần SQL trong đề kiểm tra không phụ thuộc vào việc mở này."
+        actions={<><button className="btn-outline" onClick={() => setOpen({ all: true, open: true })}><Unlock className="h-4 w-4" /> Mở tất cả cho học sinh</button><button className="btn-outline" onClick={() => setOpen({ all: true, open: false })}><Lock className="h-4 w-4" /> Khóa tất cả</button><button className="btn-primary" onClick={() => setAdd({ mode: 'file', name: '', code: '', description: '', sql_file: '', schema_sql: '', seed_sql: '' })}><Plus className="h-4 w-4" /> Thêm bộ CSDL</button></>} />
       {loading ? <PageLoading /> : error ? <ErrorBox error={error} onRetry={reload} /> : (
         <div className="card overflow-x-auto"><table className="table-std">
-          <thead><tr><th>#</th><th>Bộ CSDL</th><th>Mã</th><th>Số bảng</th><th>Câu hỏi SQL</th><th>Đã kiểm chứng & mở</th><th>Bộ test ẩn</th><th>Trạng thái</th><th>Cập nhật</th></tr></thead>
+          <thead><tr><th>#</th><th>Bộ CSDL</th><th>Mã</th><th>Số bảng</th><th>Câu hỏi SQL</th><th>Đã kiểm chứng & mở</th><th>Bộ test ẩn</th><th>Trạng thái</th><th>Học sinh thực hành</th><th>Cập nhật</th></tr></thead>
           <tbody>{data!.map((s) => (
             <tr key={s.id} className="cursor-pointer" onClick={() => nav(`/admin/databases/${s.id}`)}>
               <td>{s.id}</td><td className="font-medium"><Link to={`/admin/databases/${s.id}`} className="flex items-center gap-2 text-brand-700"><Database className="h-4 w-4" />{s.name}</Link></td><td className="font-mono text-xs">{s.code}</td>
-              <td>{s.table_count}</td><td>{s.tasks}</td><td>{s.active_tasks}</td><td>{s.hidden_cases}</td><td><Badge tone={SET_STATUS[s.status][1]}>{SET_STATUS[s.status][0]}</Badge></td><td className="text-xs">{fmtDate(s.updated_at)}</td>
+              <td>{s.table_count}</td><td>{s.tasks}</td><td>{s.active_tasks}</td><td>{s.hidden_cases}</td><td><Badge tone={SET_STATUS[s.status][1]}>{SET_STATUS[s.status][0]}</Badge></td>
+              <td onClick={(e) => e.stopPropagation()}><button className={s.practice_open ? 'btn-sm btn bg-emerald-600 text-white hover:bg-emerald-700' : 'btn-sm btn-outline'} disabled={s.status !== 'active'} title={s.status !== 'active' ? 'Bộ CSDL phải ở trạng thái Đang dùng' : ''} onClick={() => setOpen({ ids: [s.id], open: !s.practice_open })}>{s.practice_open ? <><Unlock className="h-3.5 w-3.5" /> Đang mở</> : <><Lock className="h-3.5 w-3.5" /> Đang khóa</>}</button></td><td className="text-xs">{fmtDate(s.updated_at)}</td>
             </tr>
           ))}</tbody></table></div>
       )}

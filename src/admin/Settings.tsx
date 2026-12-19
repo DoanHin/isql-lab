@@ -12,12 +12,14 @@ export default function Settings() {
   const classes = useApi<any[]>('/admin/classes');
   const topics = useApi<any[]>('/admin/topics');
   const [policy, setPolicy] = useState<any>(null);
+  const [practice, setPractice] = useState<any>(null);
   const [newClass, setNewClass] = useState('');
   const [topic, setTopic] = useState<any>(null);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (st.data) setPolicy(st.data.solution_policy); }, [st.data]);
+  useEffect(() => { if (st.data) { setPolicy(st.data.solution_policy); setPractice(st.data.practice); } }, [st.data]);
 
   const savePolicy = async () => { setBusy(true); try { await put('/admin/settings', { solution_policy: policy }); toast('Đã lưu cài đặt.', 'success'); } catch (e: any) { toast(e.message, 'error'); } finally { setBusy(false); } };
+  const savePractice = async () => { setBusy(true); try { await put('/admin/settings', { practice }); toast('Đã lưu cài đặt luyện tập.', 'success'); } catch (e: any) { toast(e.message, 'error'); } finally { setBusy(false); } };
   const addClass = async () => { try { await post('/admin/classes', { name: newClass }); setNewClass(''); classes.reload(); } catch (e: any) { toast(e.message, 'error'); } };
   const delClass = async (c: any) => { if (!window.confirm(`Xóa lớp ${c.name}?`)) return; try { await del(`/admin/classes/${c.id}`); classes.reload(); } catch (e: any) { toast(e.message, 'error'); } };
   const saveTopic = async () => {
@@ -28,6 +30,19 @@ export default function Settings() {
     <div className="space-y-5">
       <PageHeader title="Cài đặt" desc="Cấu hình chung của hệ thống." />
       <div className="grid gap-5 xl:grid-cols-2">
+        <div className="card p-5">
+          <div className="mb-3 font-semibold">Luyện tập lí thuyết của học sinh</div>
+          {!practice ? <PageLoading /> : <div className="space-y-3 text-sm">
+            <label className="flex items-center gap-2"><input type="checkbox" checked={practice.mcq_open} onChange={(e) => setPractice({ ...practice, mcq_open: e.target.checked })} /> Mở luyện trắc nghiệm 4 lựa chọn</label>
+            <label className="flex items-center gap-2"><input type="checkbox" checked={practice.tf_open} onChange={(e) => setPractice({ ...practice, tf_open: e.target.checked })} /> Mở luyện trắc nghiệm đúng/sai</label>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Số câu trắc nghiệm mỗi lượt"><input type="number" min={5} max={50} className="input" value={practice.mcq_count} onChange={(e) => setPractice({ ...practice, mcq_count: Number(e.target.value) })} /></Field>
+              <Field label="Số câu đúng/sai mỗi lượt"><input type="number" min={1} max={20} className="input" value={practice.tf_count} onChange={(e) => setPractice({ ...practice, tf_count: Number(e.target.value) })} /></Field>
+            </div>
+            <p className="text-xs text-slate-500">Mỗi lượt học sinh nhận ngẫu nhiên đúng số câu trên. Thực hành SQL được mở theo từng bộ CSDL ở mục <b>Quản lý CSDL</b>.</p>
+            <button className="btn-primary" disabled={busy} onClick={savePractice}>{busy ? <Spinner /> : <Save className="h-4 w-4" />} Lưu</button>
+          </div>}
+        </div>
         <div className="card p-5">
           <div className="mb-3 font-semibold">Chính sách xem lời giải SQL khi luyện tập</div>
           {!policy ? <PageLoading /> : <div className="space-y-3">

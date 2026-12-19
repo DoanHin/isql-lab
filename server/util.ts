@@ -43,3 +43,7 @@ export const SKILL_LABEL: Record<string, string> = {
   select: 'SELECT cơ bản', where: 'WHERE', where_combo: 'WHERE kết hợp (AND/OR)', order_by: 'ORDER BY',
   join: 'INNER JOIN', insert: 'INSERT INTO', update: 'UPDATE', delete: 'DELETE',
 };
+
+/** Cài đặt luyện tập lí thuyết: giáo viên mở/khóa và quy định số câu mỗi lượt. */
+export const PRACTICE_DEFAULT = { mcq_open: true, tf_open: true, mcq_count: 20, tf_count: 5 };
+export type PracticeSettings = typeof PRACTICE_DEFAULT;

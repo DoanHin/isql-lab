@@ -11,7 +11,7 @@
 | Nhóm | Nội dung |
 |---|---|
 | Tài khoản | Đăng kí (STT, lớp do học sinh tự gõ – ví dụ `11a1` được chuẩn hóa thành `11A1`, lớp chưa có sẽ tự tạo –, họ tên, tên đăng nhập, mật khẩu ≥ 8 kí tự) → chờ giáo viên duyệt. Một tài khoản quản trị duy nhất cấu hình ở máy chủ. Mật khẩu băm bcrypt, phiên đăng nhập JWT trong cookie `httpOnly`. |
-| Luyện tập | Trắc nghiệm 4 lựa chọn, đúng/sai 4 ý (chọn chủ đề, mức độ, số câu; xem đáp án và giải thích), thực hành SQL trên 20 bộ CSDL × 15 bài (chạy, kiểm tra đáp án, làm lại, khôi phục, xem lời giải theo chính sách của giáo viên). Lưu lịch sử. |
+| Luyện tập | Trắc nghiệm 4 lựa chọn, đúng/sai 4 ý: học sinh chọn chủ đề/bài (Bài 1–15 SGK Kết nối tri thức), mỗi lần bấm *Bắt đầu* máy chủ rút ngẫu nhiên **20 câu** trắc nghiệm hoặc **5 câu** đúng/sai (giáo viên đổi số câu, bật/tắt từng loại ở *Cài đặt → Luyện tập lí thuyết*). Thực hành SQL trên 20 bộ CSDL × 15 bài **chỉ mở khi giáo viên cho phép** từng bộ ở *Quản lí CSDL* (mặc định khóa). Lưu lịch sử. |
 | Giao diện học sinh | Chỉ gồm Trang chủ, Luyện tập, Kiểm tra, Kết quả học tập, Tài khoản (không có mục Kho CSDL riêng; sơ đồ và dữ liệu bảng hiện ngay trong màn hình làm bài SQL). Có thanh điều hướng dưới cùng cho điện thoại. |
 | Đề kiểm tra | Ma trận theo chủ đề/mức độ/số câu cho phần trắc nghiệm, đúng/sai; các “vị trí kĩ năng” cho phần SQL (SELECT, WHERE, WHERE kết hợp, ORDER BY, INNER JOIN, INSERT, UPDATE/DELETE…). Kiểm tra khả năng tạo đề trước khi phát hành, báo rõ thiếu câu. Phát hành = chụp lại (snapshot) câu hỏi, đáp án, bộ dữ liệu. Mỗi học sinh nhận một mã đề riêng, tương đương ma trận, sinh và “đóng băng” trên máy chủ khi bắt đầu; tải lại trang không đổi đề. |
 | Phòng thi | Đồng hồ theo giờ máy chủ, bảng điều hướng (đã làm / chưa làm / đánh dấu), lưu tự động mỗi 15 giây và khi chuyển câu, lưu tạm khi mất mạng rồi gửi lại, tự nộp khi hết giờ, không sửa sau khi nộp. Phần SQL hiển thị song song dữ liệu các bảng và sơ đồ quan hệ, chạy thử trên dữ liệu công khai (không trả về đúng/sai). |
@@ -27,7 +27,7 @@
 | Bài tập SQL | **300** (20 bộ CSDL × 15 bài, đều đã kiểm chứng) | 300 |
 | Bộ CSDL thực hành | **20** (mỗi bộ 3–5 bảng, 5–15 bản ghi/bảng, 1 bộ dữ liệu công khai + 3 bộ ẩn) | 20 |
 
-Chủ đề theo chương trình Tin học 11: Hệ điều hành; Phần mềm nguồn mở và phần mềm chạy trên Internet; Bên trong máy tính; Kết nối máy tính với thiết bị số; Lưu trữ, chia sẻ và tìm kiếm thông tin trên Internet; Thư điện tử và mạng xã hội; Giao tiếp an toàn trên Internet; 12 chủ đề CSDL; Nghề quản trị CSDL.
+Chủ đề theo mục lục SGK Tin học 11 (Kết nối tri thức), danh sách trong `content/questions/lessons.ts`: Chủ đề 1 (Bài 1–5), Chủ đề 2 (Bài 6–8), Chủ đề 3 (Bài 9) và Chủ đề 4 – Giới thiệu các hệ CSDL (Bài 10–15). Câu hỏi cũ được xếp lại vào đúng bài bằng migration `0004_bai_hoc_sgk.sql`. 15 câu “Nghề quản trị CSDL” không thuộc Bài 1–15 nên đang ẩn.
 
 Trắc nghiệm đã vượt mục tiêu 600; câu đúng/sai **chưa đủ** 300. Trang Tổng quan luôn hiển thị số thật. Giáo viên bổ sung bằng: *Ngân hàng câu hỏi → Tệp mẫu → Nhập Excel/JSON*, hoặc thêm đợt câu hỏi mới vào `content/questions/` (xem mục 8).
 

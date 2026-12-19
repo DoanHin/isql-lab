@@ -1,18 +1,19 @@
 import { Link } from 'react-router-dom';
-import { ListChecks, ToggleLeft, Code2, ArrowRight, BookOpenCheck, Check } from 'lucide-react';
+import { ListChecks, ToggleLeft, Code2, ArrowRight, BookOpenCheck, Check, Lock } from 'lucide-react';
 import { useApi } from '../ui/useApi';
 import { StudentHeader } from './StudentLayout';
 
 export default function PracticeHub() {
   const { data } = useApi<any[]>('/practice/topics');
+  const st = useApi<any>('/practice/settings').data;
   const mcq = data?.reduce((s, t) => s + t.mcq_count, 0);
   const tf = data?.reduce((s, t) => s + t.tf_count, 0);
   const items = [
-    { to: '/app/practice/mcq', title: 'Trắc nghiệm 4 lựa chọn', icon: ListChecks, meta: mcq !== undefined ? `${mcq} câu hỏi` : '', color: 'from-brand-500 to-indigo-500', ring: 'hover:border-brand-300',
-      points: ['Chọn chủ đề, mức độ, số câu', 'Biết đúng/sai ngay sau mỗi câu', 'Có giải thích chi tiết'] },
-    { to: '/app/practice/tf', title: 'Trắc nghiệm đúng/sai', icon: ToggleLeft, meta: tf !== undefined ? `${tf} câu hỏi` : '', color: 'from-violet-500 to-fuchsia-500', ring: 'hover:border-violet-300',
-      points: ['Mỗi câu gồm 4 ý a, b, c, d', 'Xác định từng ý đúng hay sai', 'Xem giải thích cho từng ý'] },
-    { to: '/app/practice/sql', title: 'Thực hành SQL', icon: Code2, meta: '20 bộ CSDL · 300 bài', color: 'from-teal-500 to-emerald-500', ring: 'hover:border-teal-300',
+    { to: '/app/practice/mcq', title: 'Trắc nghiệm 4 lựa chọn', icon: ListChecks, meta: mcq !== undefined ? `${mcq} câu hỏi` : '', color: 'from-brand-500 to-indigo-500', ring: 'hover:border-brand-300', open: st ? st.mcq_open : true,
+      points: [st ? `Mỗi lượt ${st.mcq_count} câu ngẫu nhiên` : 'Câu hỏi lấy ngẫu nhiên', 'Biết đúng/sai ngay sau mỗi câu', 'Có giải thích chi tiết'] },
+    { to: '/app/practice/tf', title: 'Trắc nghiệm đúng/sai', icon: ToggleLeft, meta: tf !== undefined ? `${tf} câu hỏi` : '', color: 'from-violet-500 to-fuchsia-500', ring: 'hover:border-violet-300', open: st ? st.tf_open : true,
+      points: [st ? `Mỗi lượt ${st.tf_count} câu, mỗi câu 4 ý a, b, c, d` : 'Mỗi câu gồm 4 ý a, b, c, d', 'Xác định từng ý đúng hay sai', 'Xem giải thích cho từng ý'] },
+    { to: '/app/practice/sql', title: 'Thực hành SQL', icon: Code2, meta: st ? (st.sql_open_sets ? `${st.sql_open_sets} bộ CSDL đang mở` : 'Chưa mở') : '', color: 'from-teal-500 to-emerald-500', ring: 'hover:border-teal-300', open: st ? st.sql_open_sets > 0 : true,
       points: ['Viết và chạy câu lệnh thật', 'Xem bảng dữ liệu và sơ đồ quan hệ', 'Chấm tự động theo kết quả'] },
   ];
   return (
@@ -30,7 +31,9 @@ export default function PracticeHub() {
               <ul className="mt-3 flex-1 space-y-1.5 text-sm text-slate-600">
                 {i.points.map((p) => <li key={p} className="flex items-start gap-2"><Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" />{p}</li>)}
               </ul>
-              <div className="mt-5 flex items-center justify-center gap-2 rounded-xl bg-slate-900 py-2.5 text-sm font-semibold text-white transition group-hover:bg-brand-600">Bắt đầu <ArrowRight className="h-4 w-4 transition group-hover:translate-x-1" /></div>
+              {i.open
+                ? <div className="mt-5 flex items-center justify-center gap-2 rounded-xl bg-slate-900 py-2.5 text-sm font-semibold text-white transition group-hover:bg-brand-600">Bắt đầu <ArrowRight className="h-4 w-4 transition group-hover:translate-x-1" /></div>
+                : <div className="mt-5 flex items-center justify-center gap-2 rounded-xl bg-slate-100 py-2.5 text-sm font-semibold text-slate-500"><Lock className="h-4 w-4" /> Giáo viên chưa mở</div>}
             </div>
           </Link>
         ))}

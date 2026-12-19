@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { useApi } from '../ui/useApi';
 import { BarChart3 } from 'lucide-react';
-import { Badge, Empty, ErrorBox, PageLoading, Progress } from '../ui/kit';
+import { Badge, Empty, ErrorBox, PageLoading } from '../ui/kit';
 import { StudentHeader } from './StudentLayout';
 import { fmtDate, fmtNum } from '../api';
 
@@ -27,20 +27,12 @@ export default function Results() {
             ))}</tbody></table></div>
         )}
       </div>
-      <div className="grid gap-5 lg:grid-cols-2">
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="mb-3 font-semibold">Tỷ lệ đúng theo chủ đề (lý thuyết)</div>
           {!chart.length ? <Empty text="Chưa có dữ liệu luyện tập lý thuyết." /> : (
             <div className="h-72"><ResponsiveContainer><BarChart data={chart} layout="vertical" margin={{ left: 20 }}><CartesianGrid strokeDasharray="3 3" horizontal={false} /><XAxis type="number" domain={[0, 100]} unit="%" /><YAxis type="category" dataKey="name" width={140} tick={{ fontSize: 11 }} /><Tooltip formatter={(v: any) => `${v}%`} labelFormatter={(_l, p: any) => p?.[0]?.payload?.full} /><Bar dataKey="rate" name="Tỷ lệ đúng" fill="#0d9488" radius={[0, 4, 4, 0]} /></BarChart></ResponsiveContainer></div>
           )}
         </div>
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="mb-3 font-semibold">Tiến độ SQL theo bộ CSDL</div>
-          <div className="max-h-72 space-y-2 overflow-y-auto pr-2 text-sm">
-            {data.sqlBySet.map((s: any) => <div key={s.name}><div className="mb-0.5 flex justify-between"><span>{s.name}</span><span className="text-slate-500">{s.solved}/{s.total}</span></div><Progress tone="teal" value={s.total ? s.solved / s.total : 0} /></div>)}
-          </div>
-        </div>
-      </div>
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="mb-3 font-semibold">Lịch sử phiên luyện tập</div>
         {!data.sessions.length ? <Empty text="Chưa có phiên luyện tập." /> : (
