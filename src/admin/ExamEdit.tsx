@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import clsx from 'clsx';
 import { ArrowLeft, Save, Rocket, Undo2, Megaphone, Copy, Trash2, Plus, X, ShieldCheck, AlertTriangle, CheckCircle2, Radio, BarChart3, Wand2 } from 'lucide-react';
-import { del, get, post, put, LEVEL_LABEL, fmtNum } from '../api';
+import { del, get, post, put, fmtNum } from '../api';
 import { useApi } from '../ui/useApi';
 import { Badge, ErrorBox, Field, PageHeader, PageLoading, Spinner } from '../ui/kit';
 import { useToast } from '../ui/toast';
@@ -14,37 +14,113 @@ const fromLocal = (s: string) => (s ? new Date(s).toISOString() : null);
 
 const EMPTY = () => ({
   title: '', description: '', kind: 'regular', class_ids: [] as number[], open_at: '', close_at: '', duration_minutes: 45, access_code: '', max_attempts: 1, total_points: 10,
-  config: { matrix: { mcq: [] as Row[], tf: [] as Row[], sql: { slots: [] as string[] } }, mcq_points: 0, tf_points: 0, sql_points: 0, tf_scoring: 'ladder', sql_scoring: 'proportional',
+  config: { matrix: { mcq: [] as Row[], tf: [] as Row[], sql: { slots: [] as string[] } }, mcq_points: 2, tf_points: 3, sql_points: 5, tf_scoring: 'ladder', sql_scoring: 'proportional',
     shuffle_questions: true, shuffle_options: true, proctoring_enabled: true, lock_penalty: 0.5, show_score_after_submit: false, show_answers_after_publish: true, allowed_database_set_ids: [] as number[] },
 });
 
-function MatrixRows({ rows, onChange, topics, kind, disabled }: { rows: Row[]; onChange: (r: Row[]) => void; topics: any[]; kind: 'mcq' | 'tf'; disabled: boolean }) {
-  const upd = (i: number, p: Partial<Row>) => onChange(rows.map((r, k) => (k === i ? { ...r, ...p } : r)));
+// Điểm từng phần cố định theo quy định của giáo viên; điểm mỗi câu = điểm phần ÷ số câu.
+export const FIXED_POINTS = { mcq_points: 2, tf_points: 3, sql_points: 5, total: 10 };
+const LV = ['NB', 'TH', 'VD'] as const;
+const LV_SHORT: Record<string, string> = { NB: 'Biết', TH: 'Hiểu', VD: 'Vận dụng' };
+const isGridRow = (r: Row) => r.topicIds.length === 1;
+const perQ = (pts: number, n: number) => (n ? fmtNum(pts / n, 2) : '—');
+
+function NumCell({ value, max, disabled, onChange, compact }: { value: number; max: number; disabled: boolean; onChange: (n: number) => void; compact?: boolean }) {
+  const off = disabled || max === 0;
   return (
-    <div className="space-y-2">
-      {rows.map((r, i) => {
-        const avail = topics.filter((t) => !r.topicIds.length || r.topicIds.includes(t.id)).reduce((s, t) => s + t[kind], 0);
-        return (
-          <div key={i} className="flex flex-wrap items-start gap-2 rounded-lg border bg-white p-2">
-            <details className="relative min-w-[260px] flex-1">
-              <summary className="input cursor-pointer list-none truncate">{r.topicIds.length ? topics.filter((t) => r.topicIds.includes(t.id)).map((t) => t.code).join(', ') : 'Tất cả chủ đề'}</summary>
-              <div className="absolute z-20 mt-1 max-h-72 w-96 overflow-y-auto rounded-lg border bg-white p-2 shadow-lg">
-                {topics.map((t) => (
-                  <label key={t.id} className="flex items-center gap-2 rounded px-2 py-1 text-sm hover:bg-slate-50">
-                    <input type="checkbox" disabled={disabled} checked={r.topicIds.includes(t.id)} onChange={(e) => upd(i, { topicIds: e.target.checked ? [...r.topicIds, t.id] : r.topicIds.filter((x) => x !== t.id) })} />
-                    <span className="font-mono text-xs text-slate-400">{t.code}</span> {t.name} <span className="ml-auto text-xs text-slate-400">{t[kind]} câu</span>
-                  </label>
+    <div className="flex items-center justify-center gap-1">
+      <input type="number" min={0} max={max} disabled={off} value={value || ''} placeholder={max ? '0' : '–'}
+        onChange={(e) => onChange(Math.max(0, Math.min(max, Math.floor(Number(e.target.value) || 0))))}
+        className={clsx(compact ? 'h-8 w-10' : 'h-8 w-14', 'rounded-md border text-center text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100 disabled:bg-slate-50 disabled:text-slate-300',
+          value > 0 ? 'border-brand-400 bg-brand-50 font-semibold text-brand-700' : 'border-slate-200')} />
+      <span className={clsx(compact ? 'w-6' : 'w-8', 'text-left text-[11px] text-slate-400')}>/{max}</span>
+    </div>
+  );
+}
+
+function MatrixGrid({ mcq, tf, onChange, topics, disabled, nM, nT }: {
+  mcq: Row[]; tf: Row[]; onChange: (p: { mcq?: Row[]; tf?: Row[] }) => void; topics: any[]; disabled: boolean; nM: number; nT: number;
+}) {
+  const [lv, setLv] = useState(() => [...mcq, ...tf].some((r) => isGridRow(r) && r.level));
+  const legacy = { mcq: mcq.filter((r) => !isGridRow(r)), tf: tf.filter((r) => !isGridRow(r)) };
+  const get = (rows: Row[], tid: number, level: string | null) => rows.find((r) => isGridRow(r) && r.topicIds[0] === tid && (r.level || null) === level)?.count || 0;
+  const set = (kind: 'mcq' | 'tf', tid: number, level: string | null, n: number) => {
+    const rows = kind === 'mcq' ? mcq : tf;
+    const rest = rows.filter((r) => !(isGridRow(r) && r.topicIds[0] === tid && (r.level || null) === level));
+    onChange({ [kind]: n > 0 ? [...rest, { topicIds: [tid], level, count: n }] : rest });
+  };
+  const toggleLv = () => {
+    const has = [...mcq, ...tf].some(isGridRow);
+    if (has && !window.confirm('Đổi cách chia sẽ xóa số câu đã nhập trong bảng. Tiếp tục?')) return;
+    onChange({ mcq: legacy.mcq, tf: legacy.tf });
+    setLv(!lv);
+  };
+  const levels: (string | null)[] = lv ? [...LV] : [null];
+  const bank = (t: any, kind: 'mcq' | 'tf', level: string | null) => (level ? Number(t[`${kind}_lv`]?.[level] || 0) : Number(t[kind] || 0));
+  const groups: { chapter: string; items: any[] }[] = [];
+  for (const t of topics) { const ch = t.chapter || 'Khác'; const g = groups.find((x) => x.chapter === ch); if (g) g.items.push(t); else groups.push({ chapter: ch, items: [t] }); }
+  const colSum = (kind: 'mcq' | 'tf', level: string | null) => (kind === 'mcq' ? mcq : tf).filter((r) => isGridRow(r) && (r.level || null) === level).reduce((s, r) => s + r.count, 0);
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+        <span className="text-slate-600">Gõ số câu muốn lấy ở từng bài. Ô trống = không lấy. Số xám là số câu đang có trong ngân hàng.</span>
+        {!disabled && <label className="flex cursor-pointer items-center gap-2 text-slate-700"><input type="checkbox" checked={lv} onChange={toggleLv} /> Chia theo mức độ (Biết / Hiểu / Vận dụng)</label>}
+      </div>
+      <div className="overflow-x-auto rounded-xl border">
+        <table className="w-full text-sm">
+          <thead className="bg-slate-50 text-xs text-slate-600">
+            <tr>
+              <th rowSpan={lv ? 2 : 1} className="px-3 py-2 text-left font-semibold">Bài học</th>
+              <th colSpan={levels.length} className="border-l px-2 py-2 font-semibold text-brand-700">Phần I · Trắc nghiệm</th>
+              <th colSpan={levels.length} className="border-l px-2 py-2 font-semibold text-teal-700">Phần II · Đúng/Sai</th>
+            </tr>
+            {lv && <tr>{(['mcq', 'tf'] as const).flatMap((k) => LV.map((l, i) => <th key={k + l} className={clsx('px-1 pb-2 font-medium', i === 0 && 'border-l')}>{LV_SHORT[l]}</th>))}</tr>}
+          </thead>
+          <tbody>
+            {groups.map((g) => (
+              <Fragment key={g.chapter}>
+                <tr className="bg-slate-50/60"><td colSpan={1 + levels.length * 2} className="px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">{g.chapter}</td></tr>
+                {g.items.map((t) => (
+                  <tr key={t.id} className="border-t border-slate-100 hover:bg-slate-50/50">
+                    <td className="min-w-[230px] px-3 py-1.5 text-slate-800">{t.name}</td>
+                    {(['mcq', 'tf'] as const).flatMap((k) => levels.map((l, i) => (
+                      <td key={k + (l || '')} className={clsx(lv ? 'px-0.5 py-1.5' : 'px-1 py-1.5', i === 0 && 'border-l')}>
+                        <NumCell value={get(k === 'mcq' ? mcq : tf, t.id, l)} max={bank(t, k, l)} disabled={disabled} compact={lv} onChange={(n) => set(k, t.id, l, n)} />
+                      </td>
+                    )))}
+                  </tr>
                 ))}
-              </div>
-            </details>
-            <select className="input w-36" disabled={disabled} value={r.level || ''} onChange={(e) => upd(i, { level: e.target.value || null })}><option value="">Mọi mức độ</option>{Object.entries(LEVEL_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
-            <input className="input w-24" type="number" min={1} disabled={disabled} value={r.count} onChange={(e) => upd(i, { count: Number(e.target.value) })} />
-            <span className="self-center whitespace-nowrap text-xs text-slate-500">câu (kho các chủ đề này: {avail} câu)</span>
-            {!disabled && <button className="btn-ghost btn-sm" onClick={() => onChange(rows.filter((_, k) => k !== i))}><X className="h-4 w-4" /></button>}
-          </div>
-        );
-      })}
-      {!disabled && <button className="btn-outline btn-sm" onClick={() => onChange([...rows, { topicIds: [], level: null, count: 4 }])}><Plus className="h-4 w-4" /> Thêm dòng ma trận</button>}
+              </Fragment>
+            ))}
+          </tbody>
+          <tfoot className="border-t bg-slate-50 text-xs font-semibold text-slate-700">
+            {lv && <tr><td className="px-3 py-1.5 text-right font-normal text-slate-500">Theo mức độ</td>{(['mcq', 'tf'] as const).flatMap((k) => LV.map((l, i) => <td key={k + l} className={clsx('py-1.5 text-center', i === 0 && 'border-l')}>{colSum(k, l)}</td>))}</tr>}
+            <tr>
+              <td className="px-3 py-2 text-right">Tổng</td>
+              <td colSpan={levels.length} className="border-l px-2 py-2 text-center text-brand-700">{nM} câu · {fmtNum(FIXED_POINTS.mcq_points)} điểm · {perQ(FIXED_POINTS.mcq_points, nM)} đ/câu</td>
+              <td colSpan={levels.length} className="border-l px-2 py-2 text-center text-teal-700">{nT} câu · {fmtNum(FIXED_POINTS.tf_points)} điểm · {perQ(FIXED_POINTS.tf_points, nT)} đ/câu</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+      {(legacy.mcq.length > 0 || legacy.tf.length > 0) && (
+        <div className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
+          Đề này còn {legacy.mcq.length + legacy.tf.length} dòng ma trận kiểu cũ (gộp nhiều bài hoặc “tất cả chủ đề”), tổng {[...legacy.mcq, ...legacy.tf].reduce((s, r) => s + r.count, 0)} câu, vẫn được tính vào đề.
+          {!disabled && <button className="ml-2 font-semibold underline" onClick={() => onChange({ mcq: mcq.filter(isGridRow), tf: tf.filter(isGridRow) })}>Xóa các dòng cũ</button>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SectionTile({ n, title, pts, count, tone }: { n: string; title: string; pts: number; count: number; tone: string }) {
+  return (
+    <div className={clsx('rounded-xl border p-3', tone)}>
+      <div className="text-xs font-medium opacity-70">Phần {n}</div>
+      <div className="font-semibold">{title}</div>
+      <div className="mt-1 flex items-baseline gap-1"><span className="text-2xl font-bold">{fmtNum(pts)}</span><span className="text-sm">điểm</span></div>
+      <div className="text-xs opacity-80">{count ? `${count} câu · mỗi câu ${perQ(pts, count)} điểm` : 'Chưa có câu nào'}</div>
     </div>
   );
 }
@@ -74,7 +150,11 @@ export default function ExamEdit() {
   };
   useEffect(() => { load(); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const body = () => ({ ...f, open_at: fromLocal(f.open_at), close_at: fromLocal(f.close_at) });
+  const body = () => {
+    const draft = !exam || exam.status === 'draft';
+    const pts = draft ? { total_points: FIXED_POINTS.total, config: { ...f.config, mcq_points: FIXED_POINTS.mcq_points, tf_points: FIXED_POINTS.tf_points, sql_points: FIXED_POINTS.sql_points } } : {};
+    return { ...f, ...pts, open_at: fromLocal(f.open_at), close_at: fromLocal(f.close_at) };
+  };
   useEffect(() => {
     if (!f) return;
     clearTimeout(timer.current);
@@ -91,7 +171,7 @@ export default function ExamEdit() {
   const setC = (p: any) => setF({ ...f, config: { ...c, ...p } });
   const setM = (p: any) => setC({ matrix: { ...c.matrix, ...p } });
   const nM = c.matrix.mcq.reduce((s: number, r: Row) => s + (r.count || 0), 0), nT = c.matrix.tf.reduce((s: number, r: Row) => s + (r.count || 0), 0), nS = c.matrix.sql.slots.length;
-  const sumPts = Number(c.mcq_points) + Number(c.tf_points) + Number(c.sql_points);
+  const P = released ? { mcq_points: Number(c.mcq_points), tf_points: Number(c.tf_points), sql_points: Number(c.sql_points), total: Number(f.total_points) } : FIXED_POINTS;
   const slotLabels: Record<string, string> = meta.data?.slotLabels || {};
 
   const save = async () => {
@@ -114,8 +194,7 @@ export default function ExamEdit() {
     try { await del(`/admin/exams/${id}`); nav('/admin/exams'); }
     catch (e: any) { if (e.status === 409 && window.confirm(e.message + '\nVẫn xóa?')) { await del(`/admin/exams/${id}?force=1`); nav('/admin/exams'); } else if (e.status !== 409) toast(e.message, 'error'); }
   };
-  const preset = () => setF({ ...f, duration_minutes: 45, total_points: 10, config: { ...c, mcq_points: 3, tf_points: 2, sql_points: 5,
-    matrix: { mcq: [{ topicIds: [], level: 'NB', count: 6 }, { topicIds: [], level: 'TH', count: 4 }, { topicIds: [], level: 'VD', count: 2 }], tf: [{ topicIds: [], level: null, count: 2 }], sql: { slots: ['select', 'where', 'where_combo', 'order_by', 'join', 'update_delete'] } } } });
+  const sqlPreset = () => setM({ sql: { slots: ['select', 'where', 'where_combo', 'order_by', 'join'] } });
 
   return (
     <div className="space-y-4">
@@ -144,7 +223,6 @@ export default function ExamEdit() {
             <Field label="Thời gian làm bài (phút)"><input type="number" className="input" disabled={released} value={f.duration_minutes} onChange={(e) => setF({ ...f, duration_minutes: Number(e.target.value) })} /></Field>
             <Field label="Số lần được làm"><input type="number" min={1} className="input" value={f.max_attempts} onChange={(e) => setF({ ...f, max_attempts: Number(e.target.value) })} /></Field>
             <Field label="Mã truy cập (tùy chọn)"><input className="input" value={f.access_code} onChange={(e) => setF({ ...f, access_code: e.target.value })} /></Field>
-            <Field label="Tổng điểm"><input type="number" step="0.5" className="input" disabled={released} value={f.total_points} onChange={(e) => setF({ ...f, total_points: Number(e.target.value) })} /></Field>
             <div className="md:col-span-2"><div className="label">Lớp được làm bài</div>
               {(() => {
                 const list = (meta.data.classes as any[]).filter((cl) => cl.students > 0 || f.class_ids.includes(cl.id))
@@ -162,30 +240,42 @@ export default function ExamEdit() {
               })()}</div>
           </div>
 
-          <div className="card space-y-4 p-5">
-            <div className="flex items-center justify-between"><div className="font-semibold">Ma trận đề</div>{!released && <button className="btn-outline btn-sm" onClick={preset}><Wand2 className="h-4 w-4" /> Mẫu 45 phút (12 TN · 2 Đ/S · 6 SQL)</button>}</div>
-            <section>
-              <div className="mb-2 flex items-center justify-between text-sm"><b>Phần I. Trắc nghiệm 4 lựa chọn – {nM} câu</b><span className="flex items-center gap-2">Điểm phần: <input type="number" step="0.25" disabled={released} className="input w-24" value={c.mcq_points} onChange={(e) => setC({ mcq_points: Number(e.target.value) })} /></span></div>
-              <MatrixRows rows={c.matrix.mcq} onChange={(r) => setM({ mcq: r })} topics={meta.data.topics} kind="mcq" disabled={released} />
+          <div className="card space-y-5 p-5">
+            <div>
+              <div className="text-lg font-semibold">Ma trận đề</div>
+              <div className="text-sm text-slate-500">Thang điểm cố định {fmtNum(P.total)} điểm. Thầy/cô chỉ cần chọn số câu, điểm mỗi câu được chia đều tự động.</div>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <SectionTile n="I" title="Trắc nghiệm" pts={P.mcq_points} count={nM} tone="border-brand-200 bg-brand-50/60 text-brand-800" />
+              <SectionTile n="II" title="Đúng/Sai" pts={P.tf_points} count={nT} tone="border-teal-200 bg-teal-50/60 text-teal-800" />
+              <SectionTile n="III" title="Thực hành SQL" pts={P.sql_points} count={nS} tone="border-amber-200 bg-amber-50/60 text-amber-800" />
+            </div>
+
+            <section className="space-y-2">
+              <div className="font-semibold">Phần I và II · Chọn câu theo bài</div>
+              <MatrixGrid mcq={c.matrix.mcq} tf={c.matrix.tf} onChange={setM} topics={meta.data.topics} disabled={released} nM={nM} nT={nT} />
             </section>
-            <section>
-              <div className="mb-2 flex items-center justify-between text-sm"><b>Phần II. Đúng/Sai – {nT} câu</b><span className="flex items-center gap-2">Điểm phần: <input type="number" step="0.25" disabled={released} className="input w-24" value={c.tf_points} onChange={(e) => setC({ tf_points: Number(e.target.value) })} /></span></div>
-              <MatrixRows rows={c.matrix.tf} onChange={(r) => setM({ tf: r })} topics={meta.data.topics} kind="tf" disabled={released} />
-              <div className="mt-2 flex items-center gap-2 text-sm">Cách chấm: <select className="input w-auto" disabled={released} value={c.tf_scoring} onChange={(e) => setC({ tf_scoring: e.target.value })}><option value="ladder">Theo số ý đúng (1 ý 10%, 2 ý 25%, 3 ý 50%, 4 ý 100%)</option><option value="per_statement">Theo từng ý (mỗi ý 25%)</option></select></div>
-            </section>
-            <section>
-              <div className="mb-2 flex items-center justify-between text-sm"><b>Phần III. SQL – {nS} câu (khuyến nghị 5–7)</b><span className="flex items-center gap-2">Điểm phần: <input type="number" step="0.25" disabled={released} className="input w-24" value={c.sql_points} onChange={(e) => setC({ sql_points: Number(e.target.value) })} /></span></div>
-              <div className="flex flex-wrap gap-2">
-                {c.matrix.sql.slots.map((s: string, i: number) => (
-                  <div key={i} className="flex items-center gap-1 rounded-lg border bg-white p-1"><span className="px-1 text-xs text-slate-400">{i + 1}</span>
-                    <select className="input w-48 py-1" disabled={released} value={s} onChange={(e) => setM({ sql: { slots: c.matrix.sql.slots.map((x: string, k: number) => (k === i ? e.target.value : x)) } })}>{Object.entries(slotLabels).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
-                    {!released && <button className="btn-ghost btn-sm" onClick={() => setM({ sql: { slots: c.matrix.sql.slots.filter((_: string, k: number) => k !== i) } })}><X className="h-4 w-4" /></button>}</div>
-                ))}
-                {!released && <button className="btn-outline btn-sm" onClick={() => setM({ sql: { slots: [...c.matrix.sql.slots, 'select'] } })}><Plus className="h-4 w-4" /> Thêm câu SQL</button>}
+
+            <section className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div><div className="font-semibold">Phần III · Thực hành SQL</div><div className="text-sm text-slate-500">Mỗi dòng là một câu, chọn dạng câu lệnh cần kiểm tra. Nên có 5–7 câu.</div></div>
+                {!released && c.matrix.sql.slots.length === 0 && <button className="btn-outline btn-sm" onClick={sqlPreset}><Wand2 className="h-4 w-4" /> Dùng mẫu 5 câu</button>}
               </div>
-              <div className="mt-2 flex items-center gap-2 text-sm">Cách chấm: <select className="input w-auto" disabled={released} value={c.sql_scoring} onChange={(e) => setC({ sql_scoring: e.target.value })}><option value="proportional">Theo tỷ lệ bộ test đạt</option><option value="all_tests">Chỉ có điểm khi đạt mọi bộ test</option></select></div>
-              <div className="mt-3"><div className="label">Bộ CSDL được dùng (bỏ trống = mọi bộ đủ điều kiện). Mỗi học sinh nhận một bộ CSDL, các câu SQL cùng bộ.</div>
-                <div className="flex flex-wrap gap-1.5">{meta.data.sets.filter((s: any) => s.status === 'active').map((s: any) => { const on = c.allowed_database_set_ids.includes(s.id); return <button key={s.id} disabled={released} onClick={() => setC({ allowed_database_set_ids: on ? c.allowed_database_set_ids.filter((x: number) => x !== s.id) : [...c.allowed_database_set_ids, s.id] })} className={clsx('rounded-md border px-2 py-1 text-xs', on ? 'border-teal-500 bg-teal-50 text-teal-700' : 'border-slate-200')}>{s.name} <span className="opacity-60">({s.active_tasks})</span></button>; })}</div></div>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {c.matrix.sql.slots.map((s: string, i: number) => (
+                  <div key={i} className="flex items-center gap-2 rounded-lg border bg-white px-2 py-1.5">
+                    <span className="w-14 shrink-0 text-xs font-semibold text-slate-500">Câu {i + 1}</span>
+                    <select className="input py-1" disabled={released} value={s} onChange={(e) => setM({ sql: { slots: c.matrix.sql.slots.map((x: string, k: number) => (k === i ? e.target.value : x)) } })}>{Object.entries(slotLabels).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+                    {!released && <button className="btn-ghost btn-sm" title="Bỏ câu này" onClick={() => setM({ sql: { slots: c.matrix.sql.slots.filter((_: string, k: number) => k !== i) } })}><X className="h-4 w-4" /></button>}
+                  </div>
+                ))}
+                {!released && <button className="flex items-center justify-center gap-1 rounded-lg border border-dashed px-2 py-2 text-sm text-slate-600 hover:bg-slate-50" onClick={() => setM({ sql: { slots: [...c.matrix.sql.slots, 'select'] } })}><Plus className="h-4 w-4" /> Thêm câu SQL</button>}
+              </div>
+              <details className="rounded-lg border bg-slate-50/50 p-3 text-sm">
+                <summary className="cursor-pointer font-medium text-slate-700">Bộ CSDL dùng cho đề: {c.allowed_database_set_ids.length ? `${c.allowed_database_set_ids.length} bộ đã chọn` : 'tất cả các bộ'} <span className="font-normal text-slate-400">(bấm để đổi)</span></summary>
+                <div className="mt-2 text-xs text-slate-500">Mỗi học sinh nhận ngẫu nhiên một bộ CSDL, các câu SQL đều trên bộ đó. Không chọn bộ nào = dùng tất cả.</div>
+                <div className="mt-2 flex flex-wrap gap-1.5">{meta.data.sets.filter((s: any) => s.status === 'active').map((s: any) => { const on = c.allowed_database_set_ids.includes(s.id); return <button key={s.id} disabled={released} onClick={() => setC({ allowed_database_set_ids: on ? c.allowed_database_set_ids.filter((x: number) => x !== s.id) : [...c.allowed_database_set_ids, s.id] })} className={clsx('rounded-md border px-2 py-1 text-xs', on ? 'border-teal-500 bg-teal-50 text-teal-700' : 'border-slate-200 bg-white')}>{s.name}</button>; })}</div>
+              </details>
             </section>
           </div>
         </div>
@@ -193,7 +283,7 @@ export default function ExamEdit() {
         <div className="space-y-4">
           <div className="card p-5">
             <div className="mb-2 flex items-center gap-2 font-semibold"><ShieldCheck className="h-4 w-4" /> Kiểm tra khả năng tạo đề {checking && <Spinner />}</div>
-            <div className="mb-2 text-sm">Tổng: {nM + nT + nS} câu · điểm các phần {fmtNum(sumPts)}/{fmtNum(f.total_points)}</div>
+            <div className="mb-2 text-sm">Tổng: {nM + nT + nS} câu · {fmtNum(P.total)} điểm</div>
             {feas && <>
               {feas.ok ? <div className="flex items-center gap-2 rounded-lg bg-emerald-50 p-2 text-sm text-emerald-800"><CheckCircle2 className="h-4 w-4" /> Ngân hàng đáp ứng ma trận.</div>
                 : <div className="rounded-lg bg-rose-50 p-2 text-sm text-rose-800"><div className="flex items-center gap-2 font-semibold"><AlertTriangle className="h-4 w-4" /> Chưa thể phát hành</div><ul className="mt-1 list-disc pl-5">{feas.problems.map((p: string, i: number) => <li key={i}>{p}</li>)}</ul></div>}
@@ -202,6 +292,8 @@ export default function ExamEdit() {
           </div>
           <div className="card space-y-2 p-5 text-sm">
             <div className="font-semibold">Tùy chọn</div>
+            <div className="flex flex-col gap-1">Chấm câu đúng/sai<select className="input py-1" disabled={released} value={c.tf_scoring} onChange={(e) => setC({ tf_scoring: e.target.value })}><option value="ladder">Theo số ý đúng (1 ý 10%, 2 ý 25%, 3 ý 50%, 4 ý 100%)</option><option value="per_statement">Mỗi ý đúng 25%</option></select></div>
+            <div className="flex flex-col gap-1">Chấm câu SQL<select className="input py-1" disabled={released} value={c.sql_scoring} onChange={(e) => setC({ sql_scoring: e.target.value })}><option value="proportional">Theo tỉ lệ bộ test đạt</option><option value="all_tests">Chỉ có điểm khi đạt mọi bộ test</option></select></div>
             <label className="flex items-center gap-2"><input type="checkbox" disabled={released} checked={c.shuffle_questions} onChange={(e) => setC({ shuffle_questions: e.target.checked })} /> Xáo trộn thứ tự câu hỏi</label>
             <label className="flex items-center gap-2"><input type="checkbox" disabled={released} checked={c.shuffle_options} onChange={(e) => setC({ shuffle_options: e.target.checked })} /> Xáo trộn phương án trắc nghiệm</label>
             <label className="flex items-center gap-2"><input type="checkbox" checked={c.proctoring_enabled} onChange={(e) => setC({ proctoring_enabled: e.target.checked })} /> Bật giám sát rời trang</label>
