@@ -434,4 +434,26 @@ run('iSQL Lab – kiểm thử quy trình', () => {
     expect((await new Client().post('/auth/register', { username: 'hs_lopsai', password: 'matkhau123', fullName: 'Sai', seqNo: 7, className: "11A1'; drop" })).status).toBe(400);
     expect((await new Client().post('/auth/register', { username: 'hs_lopsai2', password: 'matkhau123', fullName: 'Sai', seqNo: 7, className: '   ' })).status).toBe(400);
   });
+  it('Mỗi STT trong một lớp chỉ thuộc về một học sinh', async () => {
+    const reg = (username: string, seqNo: number, className = '11B9') => new Client().post('/auth/register', { username, password: 'matkhau123', fullName: 'HS ' + username, seqNo, className });
+    expect((await reg('stt_a', 1)).status).toBe(200);
+    const dup = await reg('stt_b', 1);
+    expect(dup.status).toBe(409); expect(dup.data.error).toContain('STT 1 của lớp 11B9 đã có bạn đăng ký');
+    expect((await reg('stt_c', 1, '11B8')).status).toBe(200); // lớp khác thì được
+    // Đăng ký đồng thời cùng STT: chỉ một bạn thành công.
+    const many = await Promise.all(['stt_d1', 'stt_d2', 'stt_d3'].map((u) => reg(u, 2)));
+    expect(many.filter((r) => r.status === 200).length).toBe(1);
+    // Giáo viên từ chối → STT được nhả cho bạn khác.
+    const [a] = await sql()`select id from users where username = 'stt_a'`;
+    expect((await admin.post('/admin/students/approve', { ids: [a.id], action: 'reject' })).status).toBe(200);
+    expect((await reg('stt_e', 1)).status).toBe(200);
+    // Duyệt lại tài khoản bị từ chối khi STT đã có người → báo trùng.
+    const back = await admin.post('/admin/students/approve', { ids: [a.id], action: 'approve' });
+    expect(back.status).toBe(409); expect(back.data.error).toContain('STT 1 lớp 11B9');
+    // Giáo viên sửa STT sang số trùng → bị chặn; sang số trống → được.
+    const [e] = await sql()`select p.class_id from student_profiles p join users u on u.id = p.user_id where u.username = 'stt_e'`;
+    const [d] = await sql()`select u.id from users u join student_profiles p on p.user_id = u.id where p.class_id = ${e.class_id} and p.seq_no = 2 and p.holds_seq`;
+    expect((await admin.put(`/admin/students/${d.id}`, { full_name: 'HS d', seq_no: 1, class_id: e.class_id, username: 'stt_dx' })).status).toBe(409);
+    expect((await admin.put(`/admin/students/${d.id}`, { full_name: 'HS d', seq_no: 3, class_id: e.class_id, username: 'stt_dx' })).status).toBe(200);
+  });
 });

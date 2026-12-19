@@ -213,7 +213,7 @@ export default function ExamEdit() {
         </>} />
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-        <div className="space-y-4">
+        <div className="min-w-0 space-y-4">
           <div className="card grid gap-3 p-5 md:grid-cols-4">
             <Field label="Tên bài kiểm tra" className="md:col-span-3"><input className="input" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></Field>
             <Field label="Loại"><select className="input" disabled={released} value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}>{Object.entries(KIND_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
@@ -280,7 +280,7 @@ export default function ExamEdit() {
           </div>
         </div>
 
-        <div className="space-y-4">
+        <div className="min-w-0 space-y-4">
           <div className="card p-5">
             <div className="mb-2 flex items-center gap-2 font-semibold"><ShieldCheck className="h-4 w-4" /> Kiểm tra khả năng tạo đề {checking && <Spinner />}</div>
             <div className="mb-2 text-sm">Tổng: {nM + nT + nS} câu · {fmtNum(P.total)} điểm</div>
