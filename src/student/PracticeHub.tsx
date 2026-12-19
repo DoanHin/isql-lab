@@ -19,14 +19,14 @@ export default function PracticeHub() {
   return (
     <div>
       <StudentHeader icon={<BookOpenCheck />} title="Luyện tập" desc="Luyện không giới hạn số lần. Lịch sử được lưu để bạn theo dõi tiến bộ." />
-      <div className="grid gap-5 md:grid-cols-3">
+      <div className="grid gap-4 sm:gap-5 md:grid-cols-3">
         {items.map((i) => (
           <Link key={i.to} to={i.to} className={`group flex flex-col overflow-hidden rounded-2xl border-2 border-transparent bg-white shadow-sm ring-1 ring-slate-200 transition hover:-translate-y-1 hover:shadow-xl ${i.ring}`}>
-            <div className={`relative h-28 bg-gradient-to-br ${i.color}`}>
-              <div className="absolute -bottom-7 left-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-white shadow-lg"><i.icon className="h-7 w-7 text-slate-700" /></div>
+            <div className={`relative h-16 bg-gradient-to-br sm:h-28 ${i.color}`}>
+              <div className="absolute -bottom-6 left-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-white shadow-lg sm:-bottom-7 sm:left-5 sm:h-14 sm:w-14"><i.icon className="h-6 w-6 text-slate-700 sm:h-7 sm:w-7" /></div>
               <div className="absolute right-4 top-4 rounded-full bg-white/20 px-3 py-1 text-xs font-semibold text-white backdrop-blur">{i.meta}</div>
             </div>
-            <div className="flex flex-1 flex-col p-5 pt-10">
+            <div className="flex flex-1 flex-col p-4 pt-9 sm:p-5 sm:pt-10">
               <div className="text-lg font-bold text-slate-900">{i.title}</div>
               <ul className="mt-3 flex-1 space-y-1.5 text-sm text-slate-600">
                 {i.points.map((p) => <li key={p} className="flex items-start gap-2"><Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" />{p}</li>)}

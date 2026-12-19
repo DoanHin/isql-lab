@@ -9,6 +9,22 @@ import { sweepExpired } from '../exam/engine.js';
 const STATUS_LABEL: Record<string, string> = { pending: 'Chờ duyệt', approved: 'Đã duyệt', rejected: 'Bị từ chối', locked: 'Đã khóa' };
 
 // ---------- Tổng quan ----------
+/** Cho các học sinh (không bị từ chối) giữ lại STT trong lớp; báo rõ nếu STT đã thuộc về bạn khác. */
+async function seqClaim(tx: any, ids: string[]) {
+  const clash = await tx`select p.full_name, p.seq_no, c.name as class_name, o.full_name as other
+    from student_profiles p join classes c on c.id = p.class_id
+    join student_profiles o on o.class_id = p.class_id and o.seq_no = p.seq_no and o.holds_seq and o.user_id <> p.user_id
+    where p.user_id = any(${ids}) and not p.holds_seq`;
+  const inBatch = await tx`select c.name as class_name, p.seq_no, string_agg(p.full_name, ', ') as names from student_profiles p join classes c on c.id = p.class_id
+    where p.user_id = any(${ids}) and not p.holds_seq group by c.name, p.seq_no having count(*) > 1`;
+  if (clash.length || inBatch.length) {
+    const msg = [...clash.map((x: any) => `STT ${x.seq_no} lớp ${x.class_name} của ${x.full_name} đã thuộc về ${x.other}`),
+      ...inBatch.map((x: any) => `STT ${x.seq_no} lớp ${x.class_name} bị trùng giữa: ${x.names}`)];
+    throw new HttpError(409, `Không thể thực hiện vì STT bị trùng. ${msg.slice(0, 5).join('; ')}${msg.length > 5 ? '…' : ''}. Hãy sửa STT trước.`);
+  }
+  await tx`update student_profiles set holds_seq = true where user_id = any(${ids}) and not holds_seq`;
+}
+
 route('GET', '/admin/dashboard', 'admin', async () => {
   await sweepExpired();
   const [c] = await db()`select
@@ -41,7 +57,7 @@ route('GET', '/admin/students', 'admin', async (ctx) => {
   const q = (ctx.query.get('q') || '').trim().toLowerCase();
   const status = ctx.query.get('status') || '';
   const classId = Number(ctx.query.get('classId') || 0);
-  return db()`select u.id, u.username, u.status, u.created_at, u.last_login_at, p.full_name, p.seq_no, p.class_id, c.name as class_name, p.approved_at
+  return db()`select u.id, u.username, u.status, u.created_at, u.last_login_at, p.full_name, p.seq_no, p.class_id, c.name as class_name, p.approved_at, p.holds_seq
     from users u join student_profiles p on p.user_id = u.id join classes c on c.id = p.class_id
     where u.role = 'student'
       ${status ? db()`and u.status = ${status}` : db()``}
@@ -56,8 +72,13 @@ route('POST', '/admin/students/approve', 'admin', async (ctx) => {
   if (!ids.length) throw new HttpError(400, 'Chưa chọn tài khoản nào.');
   if (!['approve', 'reject', 'lock', 'unlock'].includes(action)) throw new HttpError(400, 'Thao tác không hợp lệ.');
   const status = action === 'approve' || action === 'unlock' ? 'approved' : action === 'reject' ? 'rejected' : 'locked';
-  const r = await db()`update users set status = ${status}, updated_at = now(), session_version = session_version + ${status === 'approved' ? 0 : 1}
-    where id = any(${ids}) and role = 'student' returning id`;
+  const r = await db().begin(async (tx) => {
+    const rows = await tx`update users set status = ${status}, updated_at = now(), session_version = session_version + ${status === 'approved' ? 0 : 1}
+      where id = any(${ids}) and role = 'student' returning id`;
+    if (status === 'rejected') await tx`update student_profiles set holds_seq = false where user_id = any(${ids})`;
+    else await seqClaim(tx, ids);
+    return rows;
+  });
   if (action === 'approve') await db()`update student_profiles set approved_at = now(), approved_by = ${ctx.user!.id} where user_id = any(${ids})`;
   await logActivity(ctx, `student.${action}`, `${r.length} tài khoản`, { ids });
   return { ok: true, updated: r.length };
@@ -73,7 +94,9 @@ route('PUT', '/admin/students/:id', 'admin', async (ctx) => {
   if (!/^[a-z0-9_.]{3,32}$/.test(username)) throw new HttpError(400, 'Tên đăng nhập không hợp lệ.');
   await db().begin(async (tx) => {
     await tx`update users set username = ${username}, updated_at = now() where id = ${id} and role = 'student'`;
-    await tx`update student_profiles set full_name = ${fullName}, seq_no = ${seq}, class_id = ${classId} where user_id = ${id}`;
+    await tx`update student_profiles set full_name = ${fullName}, seq_no = ${seq}, class_id = ${classId}, holds_seq = false where user_id = ${id}`;
+    const [u] = await tx`select status from users where id = ${id}`;
+    if (u && u.status !== 'rejected') await seqClaim(tx, [id]);
   });
   await logActivity(ctx, 'student.update', username, { fullName, seq, classId });
   return { ok: true };
@@ -189,20 +212,33 @@ route('GET', '/admin/logs', 'admin', async (ctx) => {
 
 route('GET', '/admin/practice-stats', 'admin', async (ctx) => {
   const classId = Number(ctx.query.get('classId') || 0);
-  const students = await db()`select u.id, p.full_name, p.seq_no, c.name as class_name,
-      (select count(*)::int from practice_sessions s where s.user_id = u.id and s.completed) as sessions,
-      (select count(*)::int from practice_answers a where a.user_id = u.id and a.question_id is not null) as answered,
-      (select count(*)::int from practice_answers a where a.user_id = u.id and a.question_id is not null and a.is_correct) as correct,
-      (select count(distinct a.sql_task_id)::int from practice_answers a where a.user_id = u.id and a.is_correct and a.sql_task_id is not null) as sql_solved,
-      (select count(*)::int from practice_answers a where a.user_id = u.id and a.sql_task_id is not null) as sql_checks,
-      (select max(a.created_at) from practice_answers a where a.user_id = u.id) as last_active
-    from users u join student_profiles p on p.user_id = u.id join classes c on c.id = p.class_id
-    where u.role = 'student' and u.status = 'approved' ${classId ? db()`and p.class_id = ${classId}` : db()``} order by c.name, p.seq_no`;
-  const byTopic = await db()`select t.name, count(*)::int as answered, count(*) filter (where a.is_correct)::int as correct
-    from practice_answers a join questions q on q.id = a.question_id join topics t on t.id = q.topic_id group by t.id order by t.sort_order`;
+  const cls = classId ? db()`and p.class_id = ${classId}` : db()``;
+  // Gộp một lần theo học sinh (thay vì 6 truy vấn con cho mỗi học sinh) để chịu được ~700 học sinh.
+  const students = await db()`with st as (
+      select u.id, p.full_name, p.seq_no, c.id as class_id, c.name as class_name
+        from users u join student_profiles p on p.user_id = u.id join classes c on c.id = p.class_id
+       where u.role = 'student' and u.status = 'approved' ${cls}),
+    ans as (
+      select a.user_id,
+             count(*) filter (where a.question_id is not null)::int as answered,
+             count(*) filter (where a.question_id is not null and a.is_correct)::int as correct,
+             count(distinct a.sql_task_id) filter (where a.is_correct and a.sql_task_id is not null)::int as sql_solved,
+             count(*) filter (where a.sql_task_id is not null)::int as sql_checks,
+             max(a.created_at) as last_active
+        from practice_answers a where a.user_id in (select id from st) group by a.user_id),
+    ses as (select user_id, count(*)::int as sessions from practice_sessions where completed and user_id in (select id from st) group by user_id)
+    select st.*, coalesce(ses.sessions, 0) as sessions, coalesce(ans.answered, 0) as answered, coalesce(ans.correct, 0) as correct,
+           coalesce(ans.sql_solved, 0) as sql_solved, coalesce(ans.sql_checks, 0) as sql_checks, ans.last_active
+      from st left join ans on ans.user_id = st.id left join ses on ses.user_id = st.id
+     order by st.class_name, st.seq_no`;
+  const scope = db()`a.user_id in (select u.id from users u join student_profiles p on p.user_id = u.id where u.role = 'student' and u.status = 'approved' ${cls})`;
+  const byTopic = await db()`select t.code, t.name, count(*)::int as answered, count(*) filter (where a.is_correct)::int as correct
+    from practice_answers a join questions q on q.id = a.question_id join topics t on t.id = q.topic_id where ${scope} group by t.id order by t.sort_order`;
   const bySkill = await db()`select st.skill, count(*)::int as checks, count(*) filter (where a.is_correct)::int as correct
-    from practice_answers a join sql_tasks st on st.id = a.sql_task_id group by st.skill`;
-  const daily = await db()`select to_char(date_trunc('day', created_at at time zone 'Asia/Ho_Chi_Minh'), 'DD/MM') as day, count(*)::int as n
-    from practice_answers where created_at > now() - interval '14 days' group by 1, date_trunc('day', created_at at time zone 'Asia/Ho_Chi_Minh') order by date_trunc('day', created_at at time zone 'Asia/Ho_Chi_Minh')`;
+    from practice_answers a join sql_tasks st on st.id = a.sql_task_id where ${scope} group by st.skill order by st.skill`;
+  const daily = await db()`with d as (select generate_series(date_trunc('day', now() at time zone 'Asia/Ho_Chi_Minh') - interval '13 days', date_trunc('day', now() at time zone 'Asia/Ho_Chi_Minh'), interval '1 day') as day)
+    select to_char(d.day, 'DD/MM') as day, count(a.id)::int as n, count(distinct a.user_id)::int as students
+      from d left join practice_answers a on date_trunc('day', a.created_at at time zone 'Asia/Ho_Chi_Minh') = d.day and a.created_at > now() - interval '15 days' and ${scope}
+     group by d.day order by d.day`;
   return { students, byTopic, bySkill, daily };
 });

@@ -72,7 +72,7 @@ export default function Login() {
               {mode === 'register' && (
                 <>
                   <div className="grid grid-cols-3 gap-3">
-                    <Field label="STT trong lớp"><input className="input" type="number" min={1} max={999} required value={form.seqNo} onChange={set('seqNo')} /></Field>
+                    <Field label="STT trong lớp" hint="Mỗi STT trong một lớp chỉ đăng ký được một lần."><input className="input" type="number" inputMode="numeric" min={1} max={999} required value={form.seqNo} onChange={set('seqNo')} /></Field>
                     <Field label="Lớp" className="col-span-2">
                       <input className="input" required maxLength={20} value={form.className} onChange={set('className')} placeholder="VD: 11A1" autoCapitalize="characters" />
                     </Field>

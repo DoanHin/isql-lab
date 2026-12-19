@@ -271,23 +271,26 @@ export default function ExamRoom() {
   return (
     <div className="flex min-h-screen flex-col bg-slate-50">
       <header className="sticky top-0 z-30 border-b bg-white shadow-sm">
-        <div className="flex flex-wrap items-center gap-4 px-4 py-2">
-          <Logo size={30} />
+        <div className="flex items-center gap-2 px-3 py-2 sm:gap-4 sm:px-4">
+          <div className="hidden sm:block"><Logo size={30} /></div>
           <div className="min-w-0 flex-1">
-            <div className="truncate font-semibold">{data.exam.title}</div>
-            <div className="text-xs text-slate-500">{data.student.full_name} · Lớp {data.student.class_name ?? '—'} · STT {data.student.seq_no ?? '—'} · Mã đề <b>{data.attempt.variant_code}</b></div>
+            <div className="truncate text-sm font-semibold sm:text-base">{data.exam.title}</div>
+            <div className="truncate text-xs text-slate-500"><span className="hidden sm:inline">{data.student.full_name} · Lớp {data.student.class_name ?? '—'} · </span>STT {data.student.seq_no ?? '—'} · Mã đề <b>{data.attempt.variant_code}</b></div>
           </div>
-          <div className="flex items-center gap-1 text-xs text-slate-500">
-            {!online || saveState === 'offline' ? <><WifiOff className="h-4 w-4 text-rose-500" /> Mất kết nối – đang lưu tạm, sẽ gửi lại</> : saveState === 'saving' ? <><Spinner /> Đang lưu...</> : saveState === 'pending' ? <><Save className="h-4 w-4 text-amber-500" /> Chưa lưu</> : <><Wifi className="h-4 w-4 text-emerald-500" /> Đã lưu {lastSaved ? lastSaved.toLocaleTimeString('vi-VN') : ''}</>}
-          </div>
-          {data.exam.proctoring_enabled && <div className={clsx('flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold', vc === 0 ? 'bg-slate-100 text-slate-600' : vc === 1 ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-700')}><ShieldAlert className="h-4 w-4" /> Vi phạm: {vc}/4</div>}
-          <div className={clsx('flex items-center gap-2 rounded-lg px-3 py-1.5 font-mono text-lg font-bold', low ? 'animate-pulse bg-rose-100 text-rose-700' : 'bg-brand-50 text-brand-700')}><Clock className="h-5 w-5" />{String(mm).padStart(2, '0')}:{String(ss).padStart(2, '0')}</div>
-          <button className="btn-primary" onClick={() => { save(); setConfirmSubmit(true); }}><Send className="h-4 w-4" /> Nộp bài</button>
+          <div className="hidden items-center gap-1 text-xs text-slate-500 md:flex">{!online || saveState === 'offline' ? <><WifiOff className="h-4 w-4 text-rose-500" /> Mất kết nối – đang lưu tạm, sẽ gửi lại</> : saveState === 'saving' ? <><Spinner /> Đang lưu...</> : saveState === 'pending' ? <><Save className="h-4 w-4 text-amber-500" /> Chưa lưu</> : <><Wifi className="h-4 w-4 text-emerald-500" /> Đã lưu {lastSaved ? lastSaved.toLocaleTimeString('vi-VN') : ''}</>}</div>
+          {data.exam.proctoring_enabled && <div className={clsx('hidden md:flex', clsx('items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold', vc === 0 ? 'bg-slate-100 text-slate-600' : vc === 1 ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-700'))}><ShieldAlert className="h-4 w-4" /> Vi phạm: {vc}/4</div>}
+          <div className={clsx('flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1 font-mono text-base font-bold sm:px-3 sm:py-1.5 sm:text-lg', low ? 'animate-pulse bg-rose-100 text-rose-700' : 'bg-brand-50 text-brand-700')}><Clock className="h-4 w-4 sm:h-5 sm:w-5" />{String(mm).padStart(2, '0')}:{String(ss).padStart(2, '0')}</div>
+          <button className="btn-primary shrink-0 px-3 sm:px-4" onClick={() => { save(); setConfirmSubmit(true); }}><Send className="h-4 w-4" /> Nộp<span className="hidden sm:inline"> bài</span></button>
+        </div>
+        <div className="flex items-center justify-between gap-2 border-t border-slate-100 px-3 py-1 text-[11px] text-slate-500 md:hidden">
+          <div className="flex min-w-0 items-center gap-1 truncate">{!online || saveState === 'offline' ? <><WifiOff className="h-4 w-4 text-rose-500" /> Mất kết nối – đang lưu tạm, sẽ gửi lại</> : saveState === 'saving' ? <><Spinner /> Đang lưu...</> : saveState === 'pending' ? <><Save className="h-4 w-4 text-amber-500" /> Chưa lưu</> : <><Wifi className="h-4 w-4 text-emerald-500" /> Đã lưu {lastSaved ? lastSaved.toLocaleTimeString('vi-VN') : ''}</>}</div>
+          <span className="shrink-0">Đã làm {answeredCount}/{qs.length}</span>
+          {data.exam.proctoring_enabled && <div className={clsx('shrink-0', clsx('flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold', vc === 0 ? 'bg-slate-100 text-slate-600' : vc === 1 ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-700'))}><ShieldAlert className="h-4 w-4" /> Vi phạm: {vc}/4</div>}
         </div>
         <div className="h-1 bg-slate-100"><div className="h-full bg-teal-500 transition-all" style={{ width: `${(answeredCount / qs.length) * 100}%` }} /></div>
       </header>
 
-      <div className="flex flex-1 gap-4 p-4">
+      <div className="flex flex-1 gap-4 p-3 sm:p-4">
         <aside className="hidden w-64 shrink-0 lg:block">
           <div className="card sticky top-24 p-4">
             <div className="mb-2 text-sm font-semibold">Đã làm {answeredCount}/{qs.length} câu</div>
@@ -315,13 +318,13 @@ export default function ExamRoom() {
         </aside>
 
         <main className="min-w-0 flex-1">
-          <div className="mb-2 flex items-center justify-between">
-            <div className="text-sm font-semibold text-brand-700">{SECTION_LABEL[q.section]} · Câu {q.position} <span className="font-normal text-slate-500">({fmtNum(q.points, 3)} điểm)</span></div>
-            <button onClick={() => update(q.id, { flagged: !a.flagged })} className={clsx('btn-sm btn', a.flagged ? 'bg-amber-100 text-amber-800' : 'btn-outline')}><Flag className="h-4 w-4" /> {a.flagged ? 'Bỏ đánh dấu' : 'Đánh dấu xem lại'}</button>
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <div className="min-w-0 text-sm font-semibold text-brand-700">{SECTION_LABEL[q.section]} · Câu {q.position} <span className="font-normal text-slate-500">({fmtNum(q.points, 3)} điểm)</span></div>
+            <button onClick={() => update(q.id, { flagged: !a.flagged })} className={clsx('btn-sm btn shrink-0', a.flagged ? 'bg-amber-100 text-amber-800' : 'btn-outline')}><Flag className="h-4 w-4" /> <span className="sm:hidden">{a.flagged ? 'Bỏ dấu' : 'Đánh dấu'}</span><span className="hidden sm:inline">{a.flagged ? 'Bỏ đánh dấu' : 'Đánh dấu xem lại'}</span></button>
           </div>
 
           {q.section === 'mcq' && (
-            <div className="card p-5">
+            <div className="card p-4 sm:p-5">
               <div className="whitespace-pre-wrap text-[15px] font-medium leading-relaxed">{q.display.content}</div>
               <div className="mt-4 space-y-2">
                 {q.display.options.map((o: any, i: number) => (
@@ -335,18 +338,18 @@ export default function ExamRoom() {
           )}
 
           {q.section === 'tf' && (
-            <div className="card p-5">
+            <div className="card p-4 sm:p-5">
               <div className="whitespace-pre-wrap text-[15px] font-medium leading-relaxed">{q.display.content}</div>
               <div className="mt-4 space-y-2">
                 {q.display.statements.map((s: any) => {
                   const v = a.statements?.[s.id];
                   return (
-                    <div key={s.id} className="flex items-start gap-3 rounded-lg border border-slate-200 px-4 py-3 text-sm">
-                      <span className="font-bold">{s.id})</span><span className="flex-1 whitespace-pre-wrap">{s.text}</span>
-                      <div className="flex shrink-0 gap-1">
+                    <div key={s.id} className="flex flex-col gap-2 rounded-lg border border-slate-200 px-3 py-3 text-sm sm:flex-row sm:items-start sm:gap-3 sm:px-4">
+                      <div className="flex flex-1 gap-2"><span className="font-bold">{s.id})</span><span className="flex-1 whitespace-pre-wrap">{s.text}</span></div>
+                      <div className="flex shrink-0 gap-2 sm:gap-1">
                         {[true, false].map((b) => (
                           <button key={String(b)} onClick={() => update(q.id, { statements: { ...(a.statements || {}), [s.id]: v === b ? null : b } })}
-                            className={clsx('rounded-md border px-3 py-1 text-xs font-semibold', v === b ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-300 bg-white')}>{b ? 'Đúng' : 'Sai'}</button>
+                            className={clsx('flex-1 rounded-md border px-3 py-2 text-sm font-semibold sm:flex-none sm:py-1 sm:text-xs', v === b ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-300 bg-white')}>{b ? 'Đúng' : 'Sai'}</button>
                         ))}
                       </div>
                     </div>
@@ -358,20 +361,20 @@ export default function ExamRoom() {
 
           {q.section === 'sql' && (
             <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-              <div className="space-y-3">
-                <div className="card p-5">
+              <div className="min-w-0 space-y-3">
+                <div className="card p-4 sm:p-5">
                   <div className="font-semibold">{q.display.title}</div>
                   <div className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-slate-700">{q.display.prompt}</div>
                 </div>
                 <SqlEditor value={a.sql || ''} onChange={(v) => update(q.id, { sql: v })} onRun={runSql} tables={schema} height="220px" />
                 <div className="flex items-center gap-2">
-                  <button className="btn-primary" disabled={running} onClick={runSql}>{running ? <Spinner /> : <Play className="h-4 w-4" />} Chạy thử</button>
+                  <button className="btn-primary shrink-0 whitespace-nowrap" disabled={running} onClick={runSql}>{running ? <Spinner /> : <Play className="h-4 w-4" />} Chạy thử</button>
                   <span className="text-xs text-slate-500">Chạy trên dữ liệu mẫu, không chấm điểm. Bài được chấm sau khi nộp, trên cả dữ liệu ẩn.</span>
                 </div>
-                <div className="card p-4"><div className="mb-2 text-sm font-semibold">Kết quả chạy thử</div><ResultView result={runs[q.id] || null} /></div>
+                <div className="card min-w-0 overflow-x-auto p-3 sm:p-4"><div className="mb-2 text-sm font-semibold">Kết quả chạy thử</div><ResultView result={runs[q.id] || null} /></div>
               </div>
               {data.database && (
-                <div className="card p-4 xl:sticky xl:top-24 xl:self-start">
+                <div className="card min-w-0 p-3 sm:p-4 xl:sticky xl:top-24 xl:self-start">
                   <div className="mb-1 font-semibold">{data.database.name}</div>
                   <div className="mb-3"><Tabs value={side} onChange={setSide} items={[{ id: 'data', label: <span className="flex items-center gap-1"><Table2 className="h-4 w-4" /> Dữ liệu</span> }, { id: 'diagram', label: <span className="flex items-center gap-1"><Network className="h-4 w-4" /> Sơ đồ quan hệ</span> }]} /></div>
                   {side === 'data' ? <DataTables tables={data.database.tables} labels={tableLabels(data.database.diagram)} /> : <SchemaDiagram diagram={data.database.diagram} compact />}
@@ -380,14 +383,14 @@ export default function ExamRoom() {
             </div>
           )}
 
-          <div className="mt-4 flex items-center justify-between">
+          <div className="sticky bottom-0 z-20 -mx-3 mt-4 flex items-center justify-between gap-2 border-t bg-white/95 px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur sm:static sm:mx-0 sm:border-0 sm:bg-transparent sm:p-0">
             <button className="btn-outline" disabled={idx === 0} onClick={() => setIdx(idx - 1)}><ChevronLeft className="h-4 w-4" /> Câu trước</button>
-            <div className="flex gap-1 lg:hidden">{idx + 1}/{qs.length}</div>
+            <div className="text-sm font-semibold text-slate-600 lg:hidden">{idx + 1}/{qs.length}</div>
             {idx < qs.length - 1 ? <button className="btn-outline" onClick={() => setIdx(idx + 1)}>Câu sau <ChevronRight className="h-4 w-4" /></button>
               : <button className="btn-primary" onClick={() => { save(); setConfirmSubmit(true); }}><Send className="h-4 w-4" /> Nộp bài</button>}
           </div>
-          <div className="mt-3 flex flex-wrap gap-1 lg:hidden">
-            {qs.map((x, i) => <button key={x.id} onClick={() => setIdx(i)} className={clsx('h-8 w-8 rounded text-xs', i === idx && 'ring-2 ring-brand-500', answers[x.id] && isAnswered(x, answers[x.id]) ? 'bg-brand-600 text-white' : 'border bg-white')}>{i + 1}</button>)}
+          <div className="mt-3 grid grid-cols-[repeat(auto-fill,minmax(2.5rem,1fr))] gap-1.5 lg:hidden">
+            {qs.map((x, i) => <button key={x.id} onClick={() => setIdx(i)} className={clsx('relative h-10 rounded-md text-sm font-medium', i === idx && 'ring-2 ring-brand-500', answers[x.id] && isAnswered(x, answers[x.id]) ? 'bg-brand-600 text-white' : 'border bg-white')}>{i + 1}</button>)}
           </div>
         </main>
       </div>

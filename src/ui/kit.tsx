@@ -44,16 +44,17 @@ export function Modal({ open, onClose, title, children, footer, width = 'max-w-l
   }, [open, closable, onClose]);
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/50 p-4 pt-[6vh]" onMouseDown={(e) => { if (closable && e.target === e.currentTarget) onClose(); }}>
-      <div className={clsx('w-full rounded-xl bg-white shadow-2xl', width, tone === 'warning' && 'ring-4 ring-amber-300', tone === 'danger' && 'ring-4 ring-rose-400')}>
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 sm:items-start sm:p-4 sm:pt-[6vh]" onMouseDown={(e) => { if (closable && e.target === e.currentTarget) onClose(); }}>
+      {/* Điện thoại: dạng ngăn kéo từ dưới lên; nội dung cuộn bên trong, nút thao tác luôn hiện ở đáy. */}
+      <div className={clsx('flex max-h-[92dvh] w-full flex-col rounded-t-2xl bg-white shadow-2xl sm:max-h-[88vh] sm:rounded-xl', width, tone === 'warning' && 'ring-4 ring-amber-300', tone === 'danger' && 'ring-4 ring-rose-400')}>
         {title !== undefined && (
-          <div className={clsx('flex items-center justify-between border-b px-5 py-3', tone === 'warning' && 'bg-amber-50', tone === 'danger' && 'bg-rose-50')}>
-            <div className="text-base font-semibold text-slate-900">{title}</div>
-            {closable && <button className="rounded p-1 text-slate-400 hover:bg-slate-100" onClick={onClose}><X className="h-5 w-5" /></button>}
+          <div className={clsx('flex shrink-0 items-center justify-between rounded-t-2xl border-b px-4 py-3 sm:rounded-t-xl sm:px-5', tone === 'warning' && 'bg-amber-50', tone === 'danger' && 'bg-rose-50')}>
+            <div className="min-w-0 text-base font-semibold text-slate-900">{title}</div>
+            {closable && <button className="-mr-1 rounded p-1.5 text-slate-400 hover:bg-slate-100" onClick={onClose} aria-label="Đóng"><X className="h-5 w-5" /></button>}
           </div>
         )}
-        <div className="px-5 py-4">{children}</div>
-        {footer && <div className="flex justify-end gap-2 border-t bg-slate-50 px-5 py-3 rounded-b-xl">{footer}</div>}
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5">{children}</div>
+        {footer && <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t bg-slate-50 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:rounded-b-xl sm:px-5 [&>*]:flex-1 sm:[&>*]:flex-none">{footer}</div>}
       </div>
     </div>
   );
@@ -62,8 +63,8 @@ export function Modal({ open, onClose, title, children, footer, width = 'max-w-l
 export function Stat({ label, value, icon, tone = 'brand', hint }: { label: string; value: ReactNode; icon?: ReactNode; tone?: 'brand' | 'teal' | 'amber' | 'rose' | 'slate' | 'emerald'; hint?: ReactNode }) {
   const tones: Record<string, string> = { brand: 'bg-brand-50 text-brand-600', teal: 'bg-teal-50 text-teal-600', amber: 'bg-amber-50 text-amber-600', rose: 'bg-rose-50 text-rose-600', slate: 'bg-slate-100 text-slate-600', emerald: 'bg-emerald-50 text-emerald-600' };
   return (
-    <div className="card flex items-center gap-4 p-4">
-      {icon && <div className={clsx('flex h-11 w-11 items-center justify-center rounded-xl', tones[tone])}>{icon}</div>}
+    <div className="card flex items-center gap-4 p-3 sm:p-4">
+      {icon && <div className={clsx('hidden h-11 w-11 shrink-0 items-center justify-center rounded-xl sm:flex', tones[tone])}>{icon}</div>}
       <div className="min-w-0">
         <div className="text-xs font-medium uppercase tracking-wide text-slate-500">{label}</div>
         <div className="text-2xl font-bold text-slate-900">{value}</div>

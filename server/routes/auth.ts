@@ -43,12 +43,25 @@ route('POST', '/auth/register', 'none', async (ctx) => {
   }
   const [dup] = await db()`select 1 from users where lower(username) = ${username}`;
   if (dup) throw new HttpError(409, 'Tên đăng nhập đã tồn tại. Vui lòng chọn tên khác.');
+  const seqTaken = async () => {
+    const [c] = await db()`select name from classes where id = ${classId}`;
+    return new HttpError(409, `STT ${seqNo} của lớp ${c?.name ?? ''} đã có bạn đăng ký. Mỗi bạn trong lớp chỉ có một STT, hãy kiểm tra lại STT của mình hoặc báo giáo viên.`);
+  };
+  const [taken] = await db()`select 1 from student_profiles where class_id = ${classId} and seq_no = ${seqNo} and holds_seq`;
+  if (taken) throw await seqTaken();
   const hash = await hashPassword(password);
-  const user = await db().begin(async (tx) => {
-    const [u] = await tx`insert into users(username, password_hash, role, status) values (${username}, ${hash}, 'student', 'pending') returning id`;
-    await tx`insert into student_profiles(user_id, full_name, class_id, seq_no) values (${u.id}, ${fullName}, ${classId}, ${seqNo})`;
-    return u;
-  });
+  let user;
+  try {
+    user = await db().begin(async (tx) => {
+      const [u] = await tx`insert into users(username, password_hash, role, status) values (${username}, ${hash}, 'student', 'pending') returning id`;
+      await tx`insert into student_profiles(user_id, full_name, class_id, seq_no) values (${u.id}, ${fullName}, ${classId}, ${seqNo})`;
+      return u;
+    });
+  } catch (e: any) {
+    // Hai bạn bấm đăng ký cùng lúc: chỉ mục duy nhất trong CSDL chặn bạn thứ hai.
+    if (e?.code === '23505' && String(e?.constraint_name || e?.message).includes('class_seq')) throw await seqTaken();
+    throw e;
+  }
   await logActivity(ctx, 'student.register', username, { fullName, classId, seqNo }, user.id);
   return { ok: true, message: 'Đăng ký thành công. Tài khoản đang chờ giáo viên phê duyệt.' };
 });

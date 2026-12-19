@@ -63,19 +63,19 @@ export default function SqlWorkspace() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 items-center gap-3">
           <Link to="/app/practice/sql" className="btn-ghost btn-sm"><ArrowLeft className="h-4 w-4" /></Link>
-          <div><div className="text-lg font-bold">{data.name}</div><div className="text-xs text-slate-500">Đã giải {solved}/{data.tasks.length} bài · Dữ liệu được khôi phục về ban đầu trước mỗi lần chạy</div></div>
+          <div className="min-w-0"><div className="truncate text-lg font-bold">{data.name}</div><div className="text-xs text-slate-500">Đã giải {solved}/{data.tasks.length} bài · Dữ liệu được khôi phục về ban đầu trước mỗi lần chạy</div></div>
         </div>
-        <div className="flex flex-wrap gap-1">
+        <div className="-mx-1 flex w-full gap-1 overflow-x-auto px-1 py-1 sm:w-auto sm:flex-wrap sm:overflow-visible">
           {data.tasks.map((t: any, i: number) => (
-            <button key={t.id} title={t.title} onClick={() => setIdx(i)} className={clsx('h-8 w-8 rounded-md text-xs font-semibold', i === idx && 'ring-2 ring-brand-500 ring-offset-1', t.solved ? 'bg-emerald-500 text-white' : t.tries ? 'bg-amber-100 text-amber-800' : 'border bg-white')}>{i + 1}</button>
+            <button key={t.id} title={t.title} onClick={() => setIdx(i)} className={clsx('h-9 w-9 shrink-0 rounded-md text-xs font-semibold sm:h-8 sm:w-8', i === idx && 'ring-2 ring-brand-500 ring-offset-1', t.solved ? 'bg-emerald-500 text-white' : t.tries ? 'bg-amber-100 text-amber-800' : 'border bg-white')}>{i + 1}</button>
           ))}
         </div>
       </div>
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-        <div className="space-y-4">
-          <div className="card p-5">
+        <div className="min-w-0 space-y-4">
+          <div className="card p-4 sm:p-5">
             <div className="mb-2 flex flex-wrap items-center gap-2">
               <span className="font-mono text-xs text-slate-400">{task.code}</span>
               <Badge tone="brand">{task.skill_label}</Badge><Badge>{LEVEL_LABEL[task.level]}</Badge>
@@ -85,15 +85,19 @@ export default function SqlWorkspace() {
             <div className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-slate-700">{task.prompt}</div>
           </div>
           <SqlEditor value={sql} onChange={setSql} onRun={doRun} tables={schema} height="200px" />
-          <div className="flex flex-wrap gap-2">
-            <button className="btn-primary" disabled={!!busy} onClick={doRun}>{busy === 'run' ? <Spinner /> : <Play className="h-4 w-4" />} Chạy SQL</button>
-            <button className="btn-teal" disabled={!!busy} onClick={doCheck}>{busy === 'check' ? <Spinner /> : <CheckCheck className="h-4 w-4" />} Kiểm tra đáp án</button>
-            <button className="btn-outline" onClick={() => { setSql(''); setRun(null); setCheck(null); }}><RotateCcw className="h-4 w-4" /> Làm lại</button>
-            <button className="btn-outline" disabled={!task.last_sql} onClick={() => task.last_sql && setSql(task.last_sql)} title="Khôi phục câu lệnh đã kiểm tra gần nhất"><History className="h-4 w-4" /> Khôi phục</button>
-            <button className="btn-outline" onClick={showSolution}><Lightbulb className="h-4 w-4" /> Xem lời giải</button>
-            <div className="ml-auto flex gap-1">
-              <button className="btn-outline" disabled={idx === 0} onClick={() => setIdx(idx - 1)}><ChevronLeft className="h-4 w-4" /> Trước</button>
-              <button className="btn-outline" disabled={idx === data.tasks.length - 1} onClick={() => setIdx(idx + 1)}>Sau <ChevronRight className="h-4 w-4" /></button>
+          <div className="space-y-2">
+            <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+              <button className="btn-primary" disabled={!!busy} onClick={doRun}>{busy === 'run' ? <Spinner /> : <Play className="h-4 w-4" />} Chạy SQL</button>
+              <button className="btn-teal" disabled={!!busy} onClick={doCheck}>{busy === 'check' ? <Spinner /> : <CheckCheck className="h-4 w-4" />} Kiểm tra<span className="hidden sm:inline"> đáp án</span></button>
+              <div className="col-span-2 flex gap-2 sm:contents">
+                <button className="btn-outline flex-1 px-2 sm:flex-none sm:px-4" onClick={() => { setSql(''); setRun(null); setCheck(null); }}><RotateCcw className="h-4 w-4" /> Làm lại</button>
+                <button className="btn-outline flex-1 px-2 sm:flex-none sm:px-4" disabled={!task.last_sql} onClick={() => task.last_sql && setSql(task.last_sql)} title="Khôi phục câu lệnh đã kiểm tra gần nhất"><History className="h-4 w-4" /> Khôi phục</button>
+                <button className="btn-outline flex-1 px-2 sm:flex-none sm:px-4" onClick={showSolution}><Lightbulb className="h-4 w-4" /> Lời giải</button>
+              </div>
+              <div className="col-span-2 flex gap-2 sm:ml-auto">
+                <button className="btn-outline flex-1 sm:flex-none" disabled={idx === 0} onClick={() => setIdx(idx - 1)}><ChevronLeft className="h-4 w-4" /> Bài trước</button>
+                <button className="btn-outline flex-1 sm:flex-none" disabled={idx === data.tasks.length - 1} onClick={() => setIdx(idx + 1)}>Bài sau <ChevronRight className="h-4 w-4" /></button>
+              </div>
             </div>
           </div>
           {check && (
@@ -108,9 +112,9 @@ export default function SqlWorkspace() {
               </ul>
             </div>
           )}
-          <div className="card p-4"><div className="mb-2 text-sm font-semibold">Kết quả thực thi</div><ResultView result={run} /></div>
+          <div className="card min-w-0 overflow-x-auto p-3 sm:p-4"><div className="mb-2 text-sm font-semibold">Kết quả thực thi</div><ResultView result={run} /></div>
         </div>
-        <div className="card p-4 xl:sticky xl:top-20 xl:self-start">
+        <div className="card min-w-0 p-3 sm:p-4 xl:sticky xl:top-20 xl:self-start">
           <div className="mb-3"><Tabs value={side} onChange={setSide} items={[{ id: 'data', label: <span className="flex items-center gap-1"><Table2 className="h-4 w-4" /> Dữ liệu các bảng</span> }, { id: 'diagram', label: <span className="flex items-center gap-1"><Network className="h-4 w-4" /> Sơ đồ quan hệ</span> }]} /></div>
           {side === 'data' ? <DataTables tables={data.tables} labels={tableLabels(data.diagram)} /> : <SchemaDiagram diagram={data.diagram} compact />}
         </div>

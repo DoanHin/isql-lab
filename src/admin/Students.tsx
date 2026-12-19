@@ -69,7 +69,7 @@ export default function Students({ mode }: { mode: 'approvals' | 'all' }) {
           <tbody>{rows.map((s) => (
             <tr key={s.id}>
               <td><input type="checkbox" checked={sel.has(s.id)} onChange={() => setSel((x) => { const n = new Set(x); n.has(s.id) ? n.delete(s.id) : n.add(s.id); return n; })} /></td>
-              <td>{s.class_name}</td><td>{s.seq_no}</td><td className="font-medium">{s.full_name}</td><td className="font-mono text-xs">{s.username}</td>
+              <td>{s.class_name}</td><td>{s.seq_no}{s.holds_seq === false && s.status !== 'rejected' && <span title="STT này đã thuộc về học sinh khác trong lớp. Bấm Sửa để đổi STT." className="ml-1 rounded bg-rose-100 px-1 text-[10px] font-semibold text-rose-700">trùng</span>}</td><td className="font-medium">{s.full_name}</td><td className="font-mono text-xs">{s.username}</td>
               <td><Badge tone={ST[s.status]?.[1]}>{ST[s.status]?.[0]}</Badge></td><td className="text-xs">{fmtDate(s.created_at)}</td><td className="text-xs">{fmtDate(s.last_login_at)}</td>
               <td className="whitespace-nowrap text-right">
                 {s.status === 'pending' && <><button className="btn-ghost btn-sm text-emerald-600" title="Duyệt" onClick={() => act('approve', [s.id])}><Check className="h-4 w-4" /></button><button className="btn-ghost btn-sm text-rose-600" title="Từ chối" onClick={() => act('reject', [s.id])}><X className="h-4 w-4" /></button></>}
