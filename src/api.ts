@@ -3,6 +3,8 @@ export class ApiError extends Error {
 }
 
 export async function api<T = any>(path: string, opts: { method?: string; body?: unknown; keepalive?: boolean } = {}): Promise<T> {
+  // Chuyển dữ liệu thành JSON ngoài khối try: lỗi ở đây là lỗi mã, không phải lỗi mạng.
+  const body = opts.body === undefined ? undefined : JSON.stringify(opts.body);
   let res: Response;
   try {
     res = await fetch('/api' + path, {
@@ -10,7 +12,7 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
       credentials: 'same-origin',
       keepalive: opts.keepalive,
       headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'isql' },
-      body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+      body,
     });
   } catch {
     throw new ApiError(0, 'Không kết nối được máy chủ. Vui lòng kiểm tra mạng.');
