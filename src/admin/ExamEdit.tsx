@@ -241,7 +241,7 @@ export default function ExamEdit() {
           {!isNew && <button className="btn-outline" onClick={duplicate}><Copy className="h-4 w-4" /> Nhân bản</button>}
           {!isNew && <button className="btn-outline text-rose-600" onClick={remove}><Trash2 className="h-4 w-4" /></button>}
           {released && <><Link className="btn-outline" to={`/admin/monitor?exam=${id}`}><Radio className="h-4 w-4" /> Giám sát</Link><Link className="btn-outline" to={`/admin/results?exam=${id}`}><BarChart3 className="h-4 w-4" /> Kết quả</Link></>}
-          <button className="btn-primary" disabled={!!busy} onClick={save}>{busy === 'save' ? <Spinner /> : <Save className="h-4 w-4" />} Lưu</button>
+          <button className="btn-primary" disabled={!!busy} onClick={() => save()}>{busy === 'save' ? <Spinner /> : <Save className="h-4 w-4" />} Lưu</button>
           {!isNew && !released && <button className="btn-teal" disabled={!!busy || (feas && !feas.ok)} onClick={release}>{busy === 'release' ? <Spinner /> : <Rocket className="h-4 w-4" />} Phát hành</button>}
           {released && <button className="btn-outline" disabled={!!busy} onClick={() => action('unrelease', `/admin/exams/${id}/unrelease`, {}, 'Thu hồi đề về bản nháp? Chỉ thực hiện được khi chưa có học sinh làm bài.')}><Undo2 className="h-4 w-4" /> Thu hồi</button>}
           {released && (exam.results_published
