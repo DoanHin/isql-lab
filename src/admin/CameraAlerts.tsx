@@ -16,7 +16,7 @@ export default function CameraAlerts() {
         const r = await get('/admin/camera/alerts');
         if (stop) return;
         if (!r.available) next = 120_000;
-        else { setAlerts(r.alerts); if (r.active) { next = 3000; if (!asked) { asked = true; askNotificationPermission(); } } }
+        else { setAlerts(r.alerts); if (r.active) { next = 1500; if (!asked) { asked = true; askNotificationPermission(); } } }
       } catch { if (stop) return; next = 5000; }
       t = window.setTimeout(loop, next);
     };

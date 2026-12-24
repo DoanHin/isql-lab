@@ -4,7 +4,7 @@
  */
 import { useEffect, useState } from 'react';
 import { uid } from '../lib/alarm';
-import { CoverWatcher, PhoneWatcher } from './decide';
+import { CoverWatcher, PhoneWatcher, restAfter } from './decide';
 import { FrameGrabber, type Frame } from './frame';
 import type { Box, WorkerReply } from './detector.worker';
 
@@ -31,10 +31,25 @@ const ASK_TIMEOUT = 30_000;
 const LOAD_TIMEOUT = 90_000;
 const REPLY_TIMEOUT = 20_000;
 
+/**
+ * Dấu "đang nạp bộ nhận diện chính". Còn dấu khi mở lại trang nghĩa là trang vừa sập giữa chừng:
+ * trong 30 phút sau đó chỉ dùng bộ nhẹ để học sinh không bị sập lặp lại lúc thi.
+ */
+const MARK = 'isql-cam-main';
+function mainCrashed() {
+  try {
+    const at = Number(localStorage.getItem(MARK));
+    if (at && Date.now() - at < 30 * 60_000) return true;
+    localStorage.setItem(MARK, String(Date.now()));
+  } catch { /* trình duyệt chặn lưu trữ */ }
+  return false;
+}
+function mainSafe() { try { localStorage.removeItem(MARK); } catch { /* như trên */ } }
+
 class CameraEngine {
   state: CamState = 'idle';
   stream: MediaStream | null = null;
-  score = 0; box: Box | null = null; ms = 0; luma = 0; both = false;
+  score = 0; box: Box | null = null; ms = 0; luma = 0; strong = false; private strongRuns = 0; private light = false;
   private onEvent: ((e: CamEvent) => void) | null = null;
   private listeners = new Set<() => void>();
   private video: HTMLVideoElement | null = null;
@@ -99,6 +114,8 @@ class CameraEngine {
   private release() {
     clearTimeout(this.timer); clearTimeout(this.guard);
     this.closeEpisodes();
+    if (this.worker && !this.light) mainSafe();
+    this.strongRuns = 0;
     this.worker?.terminate(); this.worker = null;
     this.stream?.getTracks().forEach((t) => t.stop()); this.stream = null;
     if (this.video) { this.video.srcObject = null; this.video.remove(); this.video = null; }
@@ -121,7 +138,7 @@ class CameraEngine {
   }
 
   private loadWorker(run: number) {
-    try { this.worker = new Worker(new URL('./detector.worker.ts', import.meta.url), { type: 'module' }); } catch { this.noDetect(run); return; }
+    try { this.worker = new Worker(new URL('./detector.worker.ts', import.meta.url), { type: 'module', name: (this.light = mainCrashed()) ? 'light' : 'main' }); } catch { this.noDetect(run); return; }
     this.guard = window.setTimeout(() => this.noDetect(run), LOAD_TIMEOUT);
     this.worker.onerror = () => this.noDetect(run);
     this.worker.onmessage = (ev: MessageEvent<WorkerReply>) => {
@@ -131,8 +148,7 @@ class CameraEngine {
       clearTimeout(this.guard);
       if (m.type === 'ready') { this.set('on'); this.tick(run); return; }
       this.result(m);
-      // Máy yếu thì tự giãn nhịp để không làm chậm bài thi.
-      this.timer = window.setTimeout(() => this.tick(run), Math.max(MIN_GAP, m.ms));
+      this.timer = window.setTimeout(() => this.tick(run), restAfter(m.ms, m.score, this.phone.active));
     };
   }
 
@@ -149,11 +165,12 @@ class CameraEngine {
 
   private result(m: Extract<WorkerReply, { type: 'result' }>) {
     const now = Date.now();
-    this.score = m.score; this.box = m.box; this.ms = m.ms; this.both = m.both;
+    this.score = m.score; this.box = m.box; this.ms = m.ms; this.strong = m.strong;
+    if (m.strong && ++this.strongRuns === 3) mainSafe();
     const p = this.phone.push(m.score, now);
     if (p === 'start') { this.phoneId = uid(); this.emit({ id: this.phoneId, kind: 'phone', at: now, confidence: m.score }); }
     if (p === 'end') this.emit({ id: this.phoneId, kind: 'phone', at: now, ended: true });
-    const c = this.cover.push(this.luma);
+    const c = this.cover.push(this.luma, now);
     if (c === 'start') { this.coverId = uid(); this.emit({ id: this.coverId, kind: 'covered', at: now }); }
     if (c === 'end') this.emit({ id: this.coverId, kind: 'covered', at: now, ended: true });
     this.state = this.cover.covered ? 'covered' : 'on';
@@ -164,6 +181,7 @@ class CameraEngine {
 }
 
 export const camera = new CameraEngine();
+if (typeof window !== 'undefined') window.addEventListener('pagehide', () => { if (camera.stream) camera.stop(); });
 
 export function useCamera() {
   const [, tick] = useState(0);
