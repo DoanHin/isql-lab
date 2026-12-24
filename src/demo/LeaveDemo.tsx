@@ -23,19 +23,25 @@ export default function LeaveDemo() {
 
   useEffect(() => {
     const w = createLeaveWatcher({
-      touch: window.matchMedia('(pointer: coarse)').matches, newId: uid,
+      touch: window.matchMedia('(pointer: coarse)').matches, newId: uid, isFocused: () => document.hasFocus(),
       onLeave: (e) => { startAlarm(); setLog((l) => [...l, { id: e.id, at: e.at }]); },
       onReturn: (e, at) => { setLog((l) => l.map((x) => (x.id === e.id ? { ...x, back: at } : x))); setWarn(true); },
     });
     const onVis = () => { if (document.visibilityState === 'visible') w.visible(); else if (!lockedRef.current) w.hidden(); };
+    const onBlur = () => { if (document.visibilityState === 'visible' && !lockedRef.current) w.blurred(); };
+    const onFocus = () => { if (document.visibilityState === 'visible') w.focused(); };
     const onTouch = (e: TouchEvent) => { if (e.touches.length > 1) w.pinch(); };
     document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('blur', onBlur);
+    window.addEventListener('focus', onFocus);
     window.addEventListener('touchstart', onTouch, { passive: true, capture: true });
     window.addEventListener('touchmove', onTouch, { passive: true, capture: true });
     window.addEventListener('pointerdown', initAudio);
     return () => {
       w.stop(); stopAlarm();
       document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('blur', onBlur);
+      window.removeEventListener('focus', onFocus);
       window.removeEventListener('touchstart', onTouch, { capture: true });
       window.removeEventListener('touchmove', onTouch, { capture: true });
       window.removeEventListener('pointerdown', initAudio);
@@ -48,7 +54,7 @@ export default function LeaveDemo() {
       <section className="min-w-0 space-y-3">
         <div className="flex items-center justify-between"><h1 className="text-lg font-bold">Màn hình học sinh</h1>
           <span className={clsx('flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold', n ? 'bg-rose-100 text-rose-700' : 'bg-slate-200 text-slate-700')}><ShieldAlert className="h-4 w-4" /> Vi phạm: {Math.min(n, max)}/{max}</span></div>
-        <p className="text-sm text-slate-600">Hãy phóng to, thu nhỏ màn hình bằng hai ngón: số vi phạm phải giữ nguyên. Sau đó chuyển sang ứng dụng khác vài giây rồi quay lại: số vi phạm phải tăng.</p>
+        <p className="text-sm text-slate-600">Hãy phóng to, thu nhỏ màn hình bằng hai ngón: số vi phạm phải giữ nguyên. Sau đó chuyển sang ứng dụng khác vài giây rồi quay lại: số vi phạm phải tăng. Trên máy tính, mở cửa sổ khác từ 3 giây cũng bị tính.</p>
         {warn && n > 0 && <div role="alert" className="rounded-lg border-2 border-rose-400 bg-rose-50 p-3 text-sm text-rose-800">
           <b>{locked ? `Rời trang lần ${n}: bài thi tự nộp và bị khóa.` : `Bạn đã rời trang thi lần ${n}.`}</b> Mức trừ hiện tại: {pct(rate)}.
           <button className="btn-outline btn-sm ml-2" onClick={() => { stopAlarm(); setWarn(false); }}>Tôi đã hiểu</button></div>}

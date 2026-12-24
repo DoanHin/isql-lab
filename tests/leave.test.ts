@@ -4,11 +4,11 @@ import { resizeSteps, setStep, stepsOf } from '../src/lib/penalty.js';
 import { ruleFor } from '../server/exam/engine.js';
 
 describe('Nhận biết thoát trang thi', () => {
-  let log: string[]; let saved: any; let n: number;
+  let log: string[]; let saved: any; let n: number; let focus: boolean; let prompting: boolean;
   const make = (touch: boolean) => createLeaveWatcher({
-    touch, newId: () => `e${++n}`, onLeave: (e) => log.push(`leave ${e.id} ${e.at}`), onReturn: (e, at) => log.push(`return ${e.id} ${at}`), savePending: (p) => { saved = p; },
+    touch, isFocused: () => focus, isPrompting: () => prompting, newId: () => `e${++n}`, onLeave: (e) => log.push(`leave ${e.id} ${e.at}`), onReturn: (e, at) => log.push(`return ${e.id} ${at}`), savePending: (p) => { saved = p; },
   });
-  beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(100_000); log = []; saved = null; n = 0; });
+  beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(100_000); log = []; saved = null; n = 0; focus = true; prompting = false; });
   afterEach(() => { vi.useRealTimers(); });
 
   it('chụm hai ngón làm trang ẩn thoáng qua thì không tính', () => {
@@ -31,6 +31,22 @@ describe('Nhận biết thoát trang thi', () => {
     w.hidden(); w.hidden(); expect(log).toEqual(['leave e1 100000']);
     vi.advanceTimersByTime(500); w.visible(); w.visible();
     expect(log).toHaveLength(2);
+  });
+  it('máy tính: sang cửa sổ khác từ 3 giây thì tính, dưới 3 giây thì không', () => {
+    const w = make(false);
+    focus = false; w.blurred(); vi.advanceTimersByTime(2000); focus = true; w.focused(); vi.advanceTimersByTime(5000);
+    expect(log).toEqual([]);
+    focus = false; w.blurred(); vi.advanceTimersByTime(5000);
+    w.hidden(); w.visible(); // ẩn rồi hiện trong lúc vẫn ở cửa sổ khác: cùng một lần rời
+    focus = true; w.focused();
+    expect(log).toEqual(['leave e1 107000', 'return e1 112000']);
+  });
+  it('điện thoại: mất tiêu điểm khi zoom hoặc mở bàn phím không tính', () => {
+    const w = make(true); focus = false; w.blurred(); vi.advanceTimersByTime(30_000); expect(log).toEqual([]);
+  });
+  it('hộp xin quyền camera không tính; đóng hộp mà vẫn ở cửa sổ khác thì tính', () => {
+    const w = make(false); focus = false; prompting = true; w.blurred(); vi.advanceTimersByTime(20_000); expect(log).toEqual([]);
+    prompting = false; vi.advanceTimersByTime(3000); expect(log).toHaveLength(1);
   });
   it('trang bị hủy khi đang ẩn thì tính khi mở lại', () => {
     const w = make(true); w.hidden(); const p = saved; w.stop();
