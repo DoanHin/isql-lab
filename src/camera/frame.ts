@@ -19,6 +19,16 @@ export class FrameGrabber {
   private capture: any = null;
   private preferCapture = false;
 
+  private small = document.createElement('canvas');
+  private sg = this.small.getContext('2d', { willReadFrequently: true })!;
+
+  /** Hình thu nhỏ 32×24, rất nhẹ, chỉ để biết có chuyển động. */
+  thumb(): Uint8ClampedArray | null {
+    if (this.video.readyState < 2) return null;
+    if (this.small.width !== 32) { this.small.width = 32; this.small.height = 24; }
+    try { this.sg.drawImage(this.video, 0, 0, 32, 24); return this.sg.getImageData(0, 0, 32, 24).data; } catch { return null; }
+  }
+
   constructor(private video: HTMLVideoElement, track: MediaStreamTrack) {
     try { const C = (window as any).ImageCapture; if (C) this.capture = new C(track); } catch { /* trình duyệt không hỗ trợ */ }
   }

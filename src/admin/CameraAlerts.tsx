@@ -4,7 +4,7 @@ import { askNotificationPermission } from '../lib/alarm';
 import { AlertBanner, type CamAlert } from '../camera/TeacherCamera';
 import { useAlertSound } from '../camera/useAlertSound';
 
-/** Hỏi cảnh báo mới 3 giây/lần khi có bài thi đang dùng camera, thưa hơn khi không có. */
+/** Hỏi cảnh báo mới 1,5 giây/lần khi có bài thi đang dùng camera, thưa hơn khi không có. */
 export default function CameraAlerts() {
   const [alerts, setAlerts] = useState<CamAlert[]>([]);
   useAlertSound(alerts);

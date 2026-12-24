@@ -62,7 +62,8 @@ route('POST', '/attempts/:id/camera', 'student', async (ctx) => {
     await db()`insert into exam_camera_events(attempt_id, exam_id, user_id, client_event_id, kind, detail, confidence, started_at)
       select ${id}, ${a.exam_id}, ${a.user_id}, ${eid}, ${ev.kind}, ${typeof ev.detail === 'string' ? ev.detail.slice(0, 40) : null}, ${Number.isFinite(conf) ? Math.min(1, Math.max(0, conf)) : null}, ${at}
       where (select count(*) from exam_camera_events where attempt_id = ${id}) < ${MAX_EVENTS}
-      on conflict (attempt_id, client_event_id) do nothing`;
+      on conflict (attempt_id, client_event_id) do update set detail = excluded.detail, confidence = excluded.confidence, seen_at = null
+      where exam_camera_events.kind = 'phone' and exam_camera_events.detail = 'suspect' and excluded.detail is null`; // từ "nghi" nâng lên "phát hiện"
   }
   return { available: true, required: await requiredFor(a.exam_id, a.user_id) };
 });
@@ -74,7 +75,7 @@ route('GET', '/admin/exams/:id/camera', 'admin', async (ctx) => {
   const [s] = await db()`select required from exam_camera_settings where exam_id = ${id}`;
   const students = await db()`
     select u.id as user_id, coalesce(p.full_name, u.username) as full_name, p.seq_no, c.name as class_name, o.required as override, a.status as attempt_status, st.state, st.updated_at as state_at,
-      (select count(*)::int from exam_camera_events e where e.exam_id = ${id} and e.user_id = u.id and e.kind = 'phone') as phone_count
+      (select count(*)::int from exam_camera_events e where e.exam_id = ${id} and e.user_id = u.id and e.kind = 'phone' and e.detail is distinct from 'suspect') as phone_count
     from users u left join student_profiles p on p.user_id = u.id left join classes c on c.id = p.class_id
       left join exam_camera_overrides o on o.exam_id = ${id} and o.user_id = u.id
       left join lateral (select id, status from exam_attempts where exam_id = ${id} and user_id = u.id order by attempt_no desc limit 1) a on true

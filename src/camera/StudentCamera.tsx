@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import clsx from 'clsx';
 import { Camera, CameraOff } from 'lucide-react';
 import { Modal, Spinner } from '../ui/kit';
+import { PHONE_SUSPECT } from './decide';
 import { isFailed, isRunning, type useCamera } from './engine';
 
 type Cam = ReturnType<typeof useCamera>;
@@ -20,11 +21,11 @@ const FAIL_TEXT: Record<string, string> = {
 export function CameraPreview({ cam, showBox = false, className }: { cam: Cam; showBox?: boolean; className?: string }) {
   const ref = useRef<HTMLVideoElement>(null);
   useEffect(() => { if (ref.current && ref.current.srcObject !== cam.stream) { ref.current.srcObject = cam.stream; ref.current.play().catch(() => {}); } }, [cam.stream]);
-  const b = showBox ? cam.box : null;
+  const b = showBox && cam.score >= PHONE_SUSPECT ? cam.box : null; // có khung nghĩa là đã báo
   return (
     <div className={clsx('relative overflow-hidden rounded-lg bg-slate-900', className)} style={{ transform: 'scaleX(-1)' }}>
       <video ref={ref} muted playsInline autoPlay className="block w-full" />
-      {b && <div className={clsx('absolute rounded border-4', cam.phoneActive ? 'border-rose-500' : 'border-amber-400')} style={{ left: `${b.x * 100}%`, top: `${b.y * 100}%`, width: `${b.w * 100}%`, height: `${b.h * 100}%` }} />}
+      {b && <div className={clsx('absolute rounded border-4', cam.phoneLevel === 'sure' ? 'border-rose-500' : 'border-amber-400')} style={{ left: `${b.x * 100}%`, top: `${b.y * 100}%`, width: `${b.w * 100}%`, height: `${b.h * 100}%` }} />}
     </div>
   );
 }

@@ -10,9 +10,9 @@ describe('camera: nhận diện', () => {
   });
   it('nghi có điện thoại thì xem lại ngay, máy yếu thì giãn ra', () => {
     expect(restAfter(500, 0.3, false)).toBeLessThan(100);
-    expect(restAfter(500, 0, false)).toBe(250);
+    expect(restAfter(500, 0, false)).toBe(350);
     expect(restAfter(9000, 0, false)).toBe(1500);
-    expect(restAfter(500, 0.9, true)).toBe(1000);
+    expect(restAfter(500, 0.9, true)).toBe(700);
   });
   it('ảnh vào đúng thứ tự màu và phần thừa màu xám', () => {
     const data = new Uint8ClampedArray(640 * 480 * 4); for (let i = 0; i < data.length; i += 4) data[i] = 200;

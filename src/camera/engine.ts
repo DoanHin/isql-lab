@@ -4,7 +4,7 @@
  */
 import { useEffect, useState } from 'react';
 import { uid } from '../lib/alarm';
-import { CoverWatcher, PhoneWatcher, restAfter } from './decide';
+import { CoverWatcher, PhoneWatcher, hasMoved, restAfter } from './decide';
 import { FrameGrabber, type Frame } from './frame';
 import type { Box, WorkerReply } from './detector.worker';
 
@@ -57,6 +57,7 @@ class CameraEngine {
   private worker: Worker | null = null;
   private phone = new PhoneWatcher();
   private cover = new CoverWatcher();
+  private shot: Uint8ClampedArray | null = null; // hình thu nhỏ của khung vừa xem
   private phoneId = ''; private coverId = '';
   private timer: number | undefined; private guard: number | undefined;
   private run = 0;
@@ -69,7 +70,7 @@ class CameraEngine {
   /** Nối nơi nhận cảnh báo; nếu điện thoại đang ở trước camera từ trước đó thì báo ngay. */
   attach(f: ((e: CamEvent) => void) | null) {
     this.onEvent = f;
-    if (this.phone.active) this.emit({ id: this.phoneId, kind: 'phone', at: Date.now(), confidence: this.score });
+    if (this.phone.level !== 'none') this.emitPhone(Date.now());
     if (this.cover.covered) this.emit({ id: this.coverId, kind: 'covered', at: Date.now() });
     if (isFailed(this.state)) this.emit({ id: uid(), kind: 'off', at: Date.now(), detail: this.state });
   }
@@ -120,19 +121,19 @@ class CameraEngine {
     this.stream?.getTracks().forEach((t) => t.stop()); this.stream = null;
     if (this.video) { this.video.srcObject = null; this.video.remove(); this.video = null; }
     this.grabber = null;
-    this.phone = new PhoneWatcher(); this.cover = new CoverWatcher();
+    this.phone = new PhoneWatcher(); this.phoneId = ''; this.cover = new CoverWatcher();
     this.score = 0; this.box = null;
   }
 
   private closeEpisodes() {
-    if (this.phone.active) this.emit({ id: this.phoneId, kind: 'phone', at: Date.now(), ended: true });
+    if (this.phone.level !== 'none') this.emit({ id: this.phoneId, kind: 'phone', at: Date.now(), ended: true });
     if (this.cover.covered) this.emit({ id: this.coverId, kind: 'covered', at: Date.now(), ended: true });
   }
 
   private noDetect(run: number) {
     if (run !== this.run) return;
     clearTimeout(this.timer); clearTimeout(this.guard);
-    this.closeEpisodes(); this.phone = new PhoneWatcher(); this.cover = new CoverWatcher();
+    this.closeEpisodes(); this.phone = new PhoneWatcher(); this.phoneId = ''; this.cover = new CoverWatcher();
     this.worker?.terminate(); this.worker = null; this.box = null; this.score = 0;
     this.set('nodetect'); this.ping();
   }
@@ -148,12 +149,21 @@ class CameraEngine {
       clearTimeout(this.guard);
       if (m.type === 'ready') { this.set('on'); this.tick(run); return; }
       this.result(m);
-      this.timer = window.setTimeout(() => this.tick(run), restAfter(m.ms, m.score, this.phone.active));
+      this.rest(run, performance.now() + restAfter(m.ms, m.score, this.phone.level === 'sure'));
     };
+  }
+
+  /** Chờ tới lượt kế tiếp, nhưng có chuyển động (vừa giơ tay lên) thì xem ngay. */
+  private rest(run: number, until: number) {
+    if (run !== this.run) return;
+    const left = until - performance.now();
+    if (left <= 0 || hasMoved(this.shot, this.grabber?.thumb() ?? null)) { this.tick(run); return; }
+    this.timer = window.setTimeout(() => this.rest(run, until), Math.min(80, left));
   }
 
   private async tick(run: number) {
     if (run !== this.run || !this.worker || !this.grabber) return;
+    this.shot = this.grabber.thumb();
     let f: Frame | null = null;
     try { f = await this.grabber.grab(); } catch { /* thử lại ở nhịp sau */ }
     if (run !== this.run || !this.worker) return;
@@ -168,8 +178,9 @@ class CameraEngine {
     this.score = m.score; this.box = m.box; this.ms = m.ms; this.strong = m.strong;
     if (m.strong && ++this.strongRuns === 3) mainSafe();
     const p = this.phone.push(m.score, now);
-    if (p === 'start') { this.phoneId = uid(); this.emit({ id: this.phoneId, kind: 'phone', at: now, confidence: m.score }); }
-    if (p === 'end') this.emit({ id: this.phoneId, kind: 'phone', at: now, ended: true });
+    if (p === 'suspect' || (p === 'sure' && !this.phoneId)) this.phoneId = uid();
+    if (p === 'suspect' || p === 'sure') this.emitPhone(now);
+    if (p === 'end') { this.emit({ id: this.phoneId, kind: 'phone', at: now, ended: true }); this.phoneId = ''; }
     const c = this.cover.push(this.luma, now);
     if (c === 'start') { this.coverId = uid(); this.emit({ id: this.coverId, kind: 'covered', at: now }); }
     if (c === 'end') this.emit({ id: this.coverId, kind: 'covered', at: now, ended: true });
@@ -177,7 +188,10 @@ class CameraEngine {
     this.ping();
   }
 
-  get phoneActive() { return this.phone.active; }
+  /** Cùng một mã cho cả lần: báo "nghi" trước, khi chắc thì gửi lại để nâng mức. */
+  private emitPhone(at: number) { this.emit({ id: this.phoneId, kind: 'phone', at, confidence: this.score, detail: this.phone.level === 'suspect' ? 'suspect' : undefined }); }
+
+  get phoneLevel() { return this.phone.level; }
 }
 
 export const camera = new CameraEngine();

@@ -29,6 +29,8 @@ export default function CameraDemo() {
   useEffect(() => {
     cam.attach((e: CamEvent) => {
       if (e.ended) { const n = ids.current.get(e.id); setEvents((x) => x.map((v) => (v.id === n ? { ...v, ended_at: new Date(e.at).toISOString() } : v))); return; }
+      const old = ids.current.get(e.id);
+      if (old) { setSeen((s) => s.filter((v) => v !== old)); setEvents((x) => x.map((v) => (v.id === old ? { ...v, detail: e.detail, confidence: e.confidence } : v))); return; }
       const n = ids.current.size + 1; ids.current.set(e.id, n);
       setEvents((x) => [{ id: n, kind: e.kind, detail: e.detail, confidence: e.confidence, started_at: new Date(e.at).toISOString(), full_name: FAKE[0].full_name, class_name: '11A1', seq_no: 1 }, ...x]);
     });
@@ -41,7 +43,7 @@ export default function CameraDemo() {
   useAlertSound(alerts);
   const run = isRunning(cam.state);
   const gate = need && !run && !(skipped && isFailed(cam.state));
-  const phones = events.filter((e) => e.kind === 'phone').length;
+  const phones = events.filter((e) => e.kind === 'phone' && e.detail !== 'suspect').length;
   const students = FAKE.map((s) => ({ ...s, override: over[s.user_id] ?? null, ...(s.user_id === ME ? { state: cam.state, phone_count: phones } : {}) }));
 
   return (
@@ -71,7 +73,7 @@ export default function CameraDemo() {
           {run && <div className="card p-4">
             <div className="mb-2 font-semibold">Máy đang thấy gì <span className="font-normal text-slate-500">(khung này chỉ có ở bản demo)</span></div>
             <CameraPreview cam={cam} showBox className="mx-auto max-w-md" />
-            <div className="mt-2 text-sm">{cam.state === 'loading' ? 'Đang tải bộ nhận diện, lần đầu có thể mất vài chục giây...' : cam.state === 'nodetect' ? 'Máy này không chạy được bộ nhận diện.' : cam.phoneActive ? <b className="text-rose-700">Có điện thoại</b> : 'Không thấy điện thoại'}
+            <div className="mt-2 text-sm">{cam.state === 'loading' ? 'Đang tải bộ nhận diện, lần đầu có thể mất vài chục giây...' : cam.state === 'nodetect' ? 'Máy này không chạy được bộ nhận diện.' : cam.phoneLevel === 'sure' ? <b className="text-rose-700">Có điện thoại</b> : cam.phoneLevel === 'suspect' ? <b className="text-amber-700">Nghi có điện thoại</b> : 'Không thấy điện thoại'}
               {(cam.state === 'on' || cam.state === 'covered') && <span className="text-slate-500"> · độ chắc chắn {Math.round(cam.score * 100)}% · độ sáng {Math.round(cam.luma)} · xử lý {Math.round(cam.ms)} ms mỗi hình · {cam.strong ? 'bộ nhận diện chính' : 'đang tải bộ nhận diện chính'}</span>}</div>
           </div>}
         </section>
