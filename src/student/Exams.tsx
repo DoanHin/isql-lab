@@ -17,7 +17,7 @@ export function ProctorRules({ steps = DEFAULT_STEPS }: { steps?: number[] }) {
     <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
       <div className="mb-2 flex items-center gap-2 font-semibold"><ShieldAlert className="h-4 w-4" /> Quy chế giám sát phòng thi</div>
       <ul className="list-disc space-y-1 pl-5">
-        <li>Hệ thống ghi nhận khi bạn rời khỏi trang thi (chuyển tab, thu nhỏ trình duyệt, chuyển sang ứng dụng khác). Mỗi lần rời trang liên tục được tính là <b>một lần vi phạm</b>.</li>
+        <li>Hệ thống ghi nhận khi bạn rời khỏi trang thi (chuyển tab, thu nhỏ trình duyệt, chuyển sang ứng dụng khác). Trên máy tính, chuyển sang cửa sổ khác từ 3 giây cũng bị tính, kể cả khi trang thi vẫn hiện trên màn hình. Mỗi lần rời trang liên tục được tính là <b>một lần vi phạm</b>.</li>
         <li>Phóng to, thu nhỏ trang bằng hai ngón tay hoặc mở bàn phím <b>không</b> bị tính là rời trang.</li>
         {steps.map((r, i) => i === steps.length - 1
           ? <li key={i}><b>Lần {i + 1}:</b> bài thi tự động nộp và bị khóa, không thể vào lại; phần đã làm vẫn được chấm{r > 0 ? ` và trừ ${pct(r)}` : ', không trừ điểm'}.</li>

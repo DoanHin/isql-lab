@@ -176,9 +176,10 @@ export default function ExamRoom() {
     const watcher = createLeaveWatcher({
       touch: window.matchMedia('(pointer: coarse)').matches,
       newId: uid,
+      isFocused: () => document.hasFocus(),
       savePending: (p) => { try { if (p) localStorage.setItem(pendingKey, JSON.stringify(p)); else localStorage.removeItem(pendingKey); } catch { /* bỏ qua */ } },
       onLeave: (e) => {
-        pushEvent({ id: e.id, kind: 'leave', signal: 'visibility', at: iso(e.at) });
+        pushEvent({ id: e.id, kind: 'leave', signal: e.signal, at: iso(e.at) });
         startAlarm();
         notify('iSQL Lab – Cảnh báo phòng thi', 'Bạn đã rời khỏi trang thi! Hãy quay lại ngay. Lần rời trang này đã được ghi nhận.');
         flushViolations().then(applyServer);
@@ -196,10 +197,14 @@ export default function ExamRoom() {
       if (document.visibilityState === 'visible') watcher.visible();
       else if (!reloading.current && !submittedRef.current) watcher.hidden();
     };
+    const onBlur = () => { if (document.visibilityState === 'visible' && !reloading.current && !submittedRef.current) watcher.blurred(); };
+    const onFocus = () => { if (document.visibilityState === 'visible') watcher.focused(); };
     const onTouch = (e: TouchEvent) => { if (e.touches.length > 1) watcher.pinch(); };
     const onBeforeUnload = () => { reloading.current = true; };
     const onPageHide = () => { flushViolations(); };
     document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('blur', onBlur);
+    window.addEventListener('focus', onFocus);
     window.addEventListener('touchstart', onTouch, { passive: true, capture: true });
     window.addEventListener('touchmove', onTouch, { passive: true, capture: true });
     window.addEventListener('beforeunload', onBeforeUnload);
@@ -209,6 +214,8 @@ export default function ExamRoom() {
     return () => {
       document.removeEventListener('visibilitychange', onVis);
       watcher.stop();
+      window.removeEventListener('blur', onBlur);
+      window.removeEventListener('focus', onFocus);
       window.removeEventListener('touchstart', onTouch, { capture: true });
       window.removeEventListener('touchmove', onTouch, { capture: true });
       window.removeEventListener('beforeunload', onBeforeUnload);

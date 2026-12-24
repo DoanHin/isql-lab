@@ -1,6 +1,8 @@
 /**
- * Nhận biết học sinh THOÁT khỏi trang thi. Chỉ dựa vào việc trang bị ẩn (chuyển tab, thu nhỏ trình duyệt,
- * chuyển ứng dụng); không dùng tín hiệu mất tiêu điểm vì bàn phím ảo, hộp thoại, thao tác zoom cũng gây ra.
+ * Nhận biết học sinh rời khỏi trang thi:
+ * - Mọi thiết bị: trang bị ẩn (chuyển tab, thu nhỏ trình duyệt, chuyển ứng dụng).
+ * - Chỉ máy tính: sang cửa sổ khác từ 3 giây dù trang thi vẫn hiển thị. Không dùng trên máy cảm ứng vì
+ *   bàn phím ảo và thao tác zoom cũng làm trang mất tiêu điểm.
  *
  * Trên điện thoại, chụm hai ngón để thu nhỏ có thể làm trình duyệt mở danh sách tab, khiến trang bị ẩn thoáng qua.
  * Vì vậy trên máy cảm ứng có khoảng chờ: quay lại trước khi hết khoảng chờ thì không tính.
@@ -9,11 +11,15 @@
 export const TOUCH_GRACE_MS = 1000;
 export const PINCH_GRACE_MS = 3000;
 export const PINCH_RECENT_MS = 2000;
+export const BLUR_MS = 3000;
 
-export interface Episode { id: string; at: number }
+export interface Episode { id: string; at: number; signal: 'visibility' | 'blur' }
 interface Options {
   touch: boolean;
   newId: () => string;
+  isFocused: () => boolean;
+  /** Đúng khi hộp thoại do chính trang thi mở (ví dụ xin quyền camera) đang hiện: chưa tính, kiểm tra lại sau. */
+  isPrompting?: () => boolean;
   onLeave: (e: Episode) => void;
   onReturn: (e: Episode, at: number) => void;
   /** Lưu lần ẩn đang chờ, phòng khi trình duyệt đóng băng rồi hủy trang trước khi hết khoảng chờ. */
@@ -25,22 +31,31 @@ export function createLeaveWatcher(o: Options) {
   let pending: (Episode & { grace: number }) | null = null;
   let current: Episode | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let blurTimer: ReturnType<typeof setTimeout> | null = null;
 
   const clearPending = () => { if (timer) clearTimeout(timer); timer = null; pending = null; o.savePending?.(null); };
+  const clearBlur = () => { if (blurTimer) clearTimeout(blurTimer); blurTimer = null; };
   const commit = () => {
     if (!pending) return;
-    const e = { id: pending.id, at: pending.at };
+    const e: Episode = { id: pending.id, at: pending.at, signal: 'visibility' };
     clearPending();
     current = e;
     o.onLeave(e);
   };
+  const back = () => {
+    clearBlur();
+    if (!current) return;
+    const e = current; current = null;
+    o.onReturn(e, Date.now());
+  };
   return {
     pinch() { lastPinch = Date.now(); },
     hidden() {
+      clearBlur();
       if (pending || current) return;
       const at = Date.now();
       const grace = !o.touch ? 0 : at - lastPinch <= PINCH_RECENT_MS ? PINCH_GRACE_MS : TOUCH_GRACE_MS;
-      pending = { id: o.newId(), at, grace };
+      pending = { id: o.newId(), at, grace, signal: 'visibility' };
       if (!grace) return commit();
       o.savePending?.(pending);
       timer = setTimeout(commit, grace);
@@ -49,17 +64,31 @@ export function createLeaveWatcher(o: Options) {
       const at = Date.now();
       // Điện thoại thường đóng băng hẹn giờ khi trang bị ẩn nên phải tự tính lại thời gian đã rời.
       if (pending) { if (at - pending.at >= pending.grace) commit(); else return clearPending(); }
-      if (!current) return;
-      const e = current; current = null;
-      o.onReturn(e, at);
+      // Máy tính: trang hiện lại nhưng học sinh vẫn ở cửa sổ khác thì chưa tính là đã quay lại.
+      if (o.touch || o.isFocused()) back();
     },
+    blurred() {
+      if (o.touch || pending || current) return;
+      clearBlur();
+      let at = Date.now();
+      const check = () => {
+        blurTimer = null;
+        if (o.isFocused()) return;
+        if (o.isPrompting?.()) { at = Date.now(); blurTimer = setTimeout(check, BLUR_MS); return; }
+        current = { id: o.newId(), at, signal: 'blur' };
+        o.onLeave(current);
+      };
+      blurTimer = setTimeout(check, BLUR_MS);
+    },
+    focused() { if (!o.touch) back(); },
     /** Trang đã bị hủy khi đang ẩn: lần ẩn đó được tính nếu đã quá khoảng chờ. */
     restore(p: (Episode & { grace: number }) | null) {
       o.savePending?.(null);
       if (!p || typeof p.id !== 'string' || !(Date.now() - p.at >= p.grace)) return;
-      o.onLeave({ id: p.id, at: p.at });
-      o.onReturn({ id: p.id, at: p.at }, Date.now());
+      const e: Episode = { id: p.id, at: p.at, signal: 'visibility' };
+      o.onLeave(e);
+      o.onReturn(e, Date.now());
     },
-    stop() { if (timer) clearTimeout(timer); timer = null; },
+    stop() { clearBlur(); if (timer) clearTimeout(timer); timer = null; },
   };
 }
