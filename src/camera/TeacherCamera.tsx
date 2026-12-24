@@ -8,7 +8,9 @@ export interface CamStudent { user_id: string; full_name: string; seq_no: number
 
 /** Mới nghi (độ chắc chắn thấp). Khi chắc hơn, chính cảnh báo này đổi thành "Phát hiện điện thoại". */
 export const isSuspect = (a: CamAlert) => a.kind === 'phone' && a.detail === 'suspect';
-export const alertText = (a: CamAlert) => a.kind === 'phone' ? (isSuspect(a) ? 'Nghi có điện thoại, hãy nhìn lại' : 'Phát hiện điện thoại') : a.kind === 'covered' ? 'Camera bị che hoặc tối đen' : `Chưa bật được camera (${(CAM_LABEL[a.detail || ''] || 'lỗi').toLowerCase()})`;
+/** Cúi mặt lâu: chỉ nhắc để giáo viên nhìn lại, không kêu chuông, không tính vào số lần. */
+export const isHead = (a: CamAlert) => a.kind === 'phone' && a.detail === 'headdown';
+export const alertText = (a: CamAlert) => isHead(a) ? 'Cúi mặt hoặc quay đi quá 5 giây' : a.kind === 'phone' ? (isSuspect(a) ? 'Nghi có điện thoại, hãy nhìn lại' : 'Phát hiện điện thoại') : a.kind === 'covered' ? 'Camera bị che hoặc tối đen' : `Chưa bật được camera (${(CAM_LABEL[a.detail || ''] || 'lỗi').toLowerCase()})`;
 const who = (a: CamAlert) => `${a.full_name}${a.class_name ? ` · ${a.class_name}` : ''}${a.seq_no != null ? ` · STT ${a.seq_no}` : ''}`;
 const time = (d: string) => new Date(d).toLocaleTimeString('vi-VN', { hour12: false });
 
@@ -24,7 +26,7 @@ export function AlertBanner({ alerts, onSeen }: { alerts: CamAlert[]; onSeen: (i
       <ul className="max-h-44 divide-y divide-rose-100 overflow-y-auto">
         {alerts.map((a) => (
           <li key={a.id} className="flex items-center justify-between gap-2 py-1 text-sm">
-            <span><span className="font-mono text-slate-500">{time(a.started_at)}</span> · <b>{who(a)}</b> · <span className={clsx('font-semibold', a.kind === 'phone' && !isSuspect(a) ? 'text-rose-700' : 'text-amber-700')}>{alertText(a)}</span></span>
+            <span><span className="font-mono text-slate-500">{time(a.started_at)}</span> · <b>{who(a)}</b> · <span className={clsx('font-semibold', a.kind === 'phone' && !a.detail ? 'text-rose-700' : 'text-amber-700')}>{alertText(a)}</span></span>
             <button className="btn-ghost btn-sm shrink-0" onClick={() => onSeen([a.id])}>Đã xem</button>
           </li>
         ))}
@@ -81,7 +83,7 @@ export function CameraControls({ required, students, events, busy, onAll, onStud
         <div>
           <div className="mb-1 text-sm font-medium">Nhật ký camera</div>
           <ul className="max-h-72 divide-y overflow-y-auto rounded-lg border text-sm">
-            {events.map((e) => <li key={e.id} className="px-3 py-1.5">{fmtDate(e.started_at)} · <b>{who(e)}</b> · <span className={e.kind === 'phone' && !isSuspect(e) ? 'text-rose-700' : 'text-amber-700'}>{alertText(e)}</span>{e.ended_at && ` · ${Math.max(1, Math.round((+new Date(e.ended_at) - +new Date(e.started_at)) / 1000))} giây`}</li>)}
+            {events.map((e) => <li key={e.id} className="px-3 py-1.5">{fmtDate(e.started_at)} · <b>{who(e)}</b> · <span className={e.kind === 'phone' && !e.detail ? 'text-rose-700' : 'text-amber-700'}>{alertText(e)}</span>{e.ended_at && ` · ${Math.max(1, Math.round((+new Date(e.ended_at) - +new Date(e.started_at)) / 1000))} giây`}</li>)}
             {!events.length && <li className="px-3 py-3 text-slate-400">Chưa có cảnh báo nào.</li>}
           </ul>
         </div>

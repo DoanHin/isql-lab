@@ -561,6 +561,8 @@ run('iSQL Lab – kiểm thử quy trình', () => {
     const [sus] = await alerts(); expect(sus.detail).toBe('suspect');
     expect((await admin.get(E)).data.students.find((x: any) => x.user_id === att.user_id).phone_count).toBe(1);
     await admin.post('/admin/camera/alerts/seen', { ids: [sus.id] });
+    await send({ state: 'on', events: [{ id: 'h1', kind: 'phone', at: Date.now(), detail: 'headdown' }] });
+    const [hd] = await alerts(); expect(hd.detail).toBe('headdown'); await admin.post('/admin/camera/alerts/seen', { ids: [hd.id] });
     await phone(); await phone('suspect');
     expect((await alerts())[0]).toMatchObject({ id: sus.id, detail: null });
     expect((await admin.get(E)).data.students.find((x: any) => x.user_id === att.user_id).phone_count).toBe(2);

@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import clsx from 'clsx';
 import { Camera, CameraOff } from 'lucide-react';
 import { Modal, Spinner } from '../ui/kit';
-import { PHONE_SUSPECT } from './decide';
 import { isFailed, isRunning, type useCamera } from './engine';
 
 type Cam = ReturnType<typeof useCamera>;
@@ -21,7 +20,7 @@ const FAIL_TEXT: Record<string, string> = {
 export function CameraPreview({ cam, showBox = false, className }: { cam: Cam; showBox?: boolean; className?: string }) {
   const ref = useRef<HTMLVideoElement>(null);
   useEffect(() => { if (ref.current && ref.current.srcObject !== cam.stream) { ref.current.srcObject = cam.stream; ref.current.play().catch(() => {}); } }, [cam.stream]);
-  const b = showBox && cam.score >= PHONE_SUSPECT ? cam.box : null; // có khung nghĩa là đã báo
+  const b = showBox && cam.score >= cam.limit ? cam.box : null; // có khung nghĩa là đã báo
   return (
     <div className={clsx('relative overflow-hidden rounded-lg bg-slate-900', className)} style={{ transform: 'scaleX(-1)' }}>
       <video ref={ref} muted playsInline autoPlay className="block w-full" />
@@ -36,7 +35,7 @@ export function CameraRules() {
       <div className="mb-2 flex items-center gap-2 font-semibold"><Camera className="h-4 w-4" /> Bài thi này yêu cầu bật camera</div>
       <ul className="list-disc space-y-1 pl-5">
         <li>Ngồi sao cho camera thấy rõ khuôn mặt và hai tay. Giữ camera bật và không che trong suốt giờ thi.</li>
-        <li>Khi camera thấy điện thoại, hệ thống <b>báo ngay cho giáo viên</b>.</li>
+        <li>Khi camera thấy điện thoại, hoặc bạn cúi mặt, quay đi quá lâu, hệ thống <b>báo ngay cho giáo viên</b>.</li>
         <li>Hình ảnh chỉ được phân tích ngay trên máy của bạn. Hệ thống <b>không ghi, không lưu và không gửi hình</b> đi đâu.</li>
       </ul>
     </div>

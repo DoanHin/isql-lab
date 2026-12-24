@@ -43,7 +43,7 @@ export default function CameraDemo() {
   useAlertSound(alerts);
   const run = isRunning(cam.state);
   const gate = need && !run && !(skipped && isFailed(cam.state));
-  const phones = events.filter((e) => e.kind === 'phone' && e.detail !== 'suspect').length;
+  const phones = events.filter((e) => e.kind === 'phone' && !e.detail).length;
   const students = FAKE.map((s) => ({ ...s, override: over[s.user_id] ?? null, ...(s.user_id === ME ? { state: cam.state, phone_count: phones } : {}) }));
 
   return (
@@ -75,6 +75,7 @@ export default function CameraDemo() {
             <CameraPreview cam={cam} showBox className="mx-auto max-w-md" />
             <div className="mt-2 text-sm">{cam.state === 'loading' ? 'Đang tải bộ nhận diện, lần đầu có thể mất vài chục giây...' : cam.state === 'nodetect' ? 'Máy này không chạy được bộ nhận diện.' : cam.phoneLevel === 'sure' ? <b className="text-rose-700">Có điện thoại</b> : cam.phoneLevel === 'suspect' ? <b className="text-amber-700">Nghi có điện thoại</b> : 'Không thấy điện thoại'}
               {(cam.state === 'on' || cam.state === 'covered') && <span className="text-slate-500"> · độ chắc chắn {Math.round(cam.score * 100)}% · độ sáng {Math.round(cam.luma)} · xử lý {Math.round(cam.ms)} ms mỗi hình · {cam.strong ? 'bộ nhận diện chính' : 'đang tải bộ nhận diện chính'}</span>}</div>
+            {cam.faceOn && <div className="mt-1 text-sm">{cam.headDown ? <b className="text-amber-700">Đang cúi mặt hoặc quay đi lâu</b> : 'Hướng mặt'}<span className="text-slate-500"> · {!cam.headReady ? 'đang học tư thế ngồi bình thường, hãy nhìn màn hình khoảng 10 giây' : cam.headAngle === null ? 'không thấy mặt' : `cúi thêm ${Math.max(0, Math.round(cam.headAngle))}° so với bình thường`} · xử lý {Math.round(cam.faceMs)} ms</span></div>}
           </div>}
         </section>
       </div>

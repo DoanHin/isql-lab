@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CoverWatcher, PhoneWatcher, hasMoved } from '../src/camera/decide';
+import { CoverWatcher, HeadWatcher, PhoneWatcher, hasMoved } from '../src/camera/decide';
 
 const feed = (scores: number[]) => { const w = new PhoneWatcher(); return scores.map((s, i) => w.push(s, i * 1000)); };
 describe('Quy tắc phát hiện điện thoại', () => {
@@ -16,4 +16,15 @@ describe('Quy tắc phát hiện điện thoại', () => {
     const c = new CoverWatcher();
     expect([5, 80, 5, 5, 5, 5, 5, 5, 80].map((l, i) => c.push(l, i * 1000)).filter(Boolean)).toEqual(['start', 'end']);
   });
+  const head = (a: (number | null)[]) => { const w = new HeadWatcher(); return [...Array(10).fill(12), ...a].map((x, i) => w.push(x, i * 1000)).filter(Boolean); };
+  it('cúi liên tục hơn 5 giây thì nhắc, cúi sâu mất mặt cũng tính', () => {
+    expect(head([40, 41, 40, 42, 40, 41, 12, 12])).toEqual(['start', 'end']);
+    expect(head([40, null, null, null, null, null, 12, 12])).toEqual(['start', 'end']);
+  });
+  it('cúi nhìn bàn phím vài giây hoặc nghiêng nhẹ thì không nhắc', () => {
+    expect(head([40, 40, 40, 12, 12, 40, 40, 40, 12, 12])).toEqual([]);
+    expect(head(Array(20).fill(26))).toEqual([]);
+  });
+  it('chưa từng thấy mặt thì không nhắc', () => { const w = new HeadWatcher(); expect(Array.from({ length: 30 }, (_, i) => w.push(null, i * 1000)).some(Boolean)).toBe(false); });
+  it('đang cúi thì mức nghi có điện thoại thấp hơn', () => { const w = new PhoneWatcher(); expect([w.push(0.13, 0), w.push(0.13, 1000, 0.12)]).toEqual([null, 'suspect']); });
 });

@@ -75,7 +75,7 @@ route('GET', '/admin/exams/:id/camera', 'admin', async (ctx) => {
   const [s] = await db()`select required from exam_camera_settings where exam_id = ${id}`;
   const students = await db()`
     select u.id as user_id, coalesce(p.full_name, u.username) as full_name, p.seq_no, c.name as class_name, o.required as override, a.status as attempt_status, st.state, st.updated_at as state_at,
-      (select count(*)::int from exam_camera_events e where e.exam_id = ${id} and e.user_id = u.id and e.kind = 'phone' and e.detail is distinct from 'suspect') as phone_count
+      (select count(*)::int from exam_camera_events e where e.exam_id = ${id} and e.user_id = u.id and e.kind = 'phone' and e.detail is null) as phone_count
     from users u left join student_profiles p on p.user_id = u.id left join classes c on c.id = p.class_id
       left join exam_camera_overrides o on o.exam_id = ${id} and o.user_id = u.id
       left join lateral (select id, status from exam_attempts where exam_id = ${id} and user_id = u.id order by attempt_no desc limit 1) a on true

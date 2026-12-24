@@ -4,7 +4,7 @@
  */
 import { useEffect, useState } from 'react';
 import { uid } from '../lib/alarm';
-import { CoverWatcher, PhoneWatcher, hasMoved, restAfter } from './decide';
+import { CoverWatcher, DARK_LUMA, HeadWatcher, PHONE_SUSPECT, PHONE_SUSPECT_DOWN, PhoneWatcher, hasMoved, restAfter } from './decide';
 import { FrameGrabber, type Frame } from './frame';
 import type { Box, WorkerReply } from './detector.worker';
 
@@ -58,6 +58,9 @@ class CameraEngine {
   private phone = new PhoneWatcher();
   private cover = new CoverWatcher();
   private shot: Uint8ClampedArray | null = null; // hình thu nhỏ của khung vừa xem
+  private head = new HeadWatcher(); private headId = '';
+  /** Mức đang dùng để khoanh khung và báo nghi. */
+  limit = PHONE_SUSPECT; faceMs = 0; faceOn = false;
   private phoneId = ''; private coverId = '';
   private timer: number | undefined; private guard: number | undefined;
   private run = 0;
@@ -121,11 +124,12 @@ class CameraEngine {
     this.stream?.getTracks().forEach((t) => t.stop()); this.stream = null;
     if (this.video) { this.video.srcObject = null; this.video.remove(); this.video = null; }
     this.grabber = null;
-    this.phone = new PhoneWatcher(); this.phoneId = ''; this.cover = new CoverWatcher();
+    this.phone = new PhoneWatcher(); this.phoneId = ''; this.head = new HeadWatcher(); this.cover = new CoverWatcher();
     this.score = 0; this.box = null;
   }
 
   private closeEpisodes() {
+    this.endHead(Date.now());
     if (this.phone.level !== 'none') this.emit({ id: this.phoneId, kind: 'phone', at: Date.now(), ended: true });
     if (this.cover.covered) this.emit({ id: this.coverId, kind: 'covered', at: Date.now(), ended: true });
   }
@@ -133,7 +137,7 @@ class CameraEngine {
   private noDetect(run: number) {
     if (run !== this.run) return;
     clearTimeout(this.timer); clearTimeout(this.guard);
-    this.closeEpisodes(); this.phone = new PhoneWatcher(); this.phoneId = ''; this.cover = new CoverWatcher();
+    this.closeEpisodes(); this.phone = new PhoneWatcher(); this.phoneId = ''; this.head = new HeadWatcher(); this.cover = new CoverWatcher();
     this.worker?.terminate(); this.worker = null; this.box = null; this.score = 0;
     this.set('nodetect'); this.ping();
   }
@@ -177,7 +181,12 @@ class CameraEngine {
     const now = Date.now();
     this.score = m.score; this.box = m.box; this.ms = m.ms; this.strong = m.strong;
     if (m.strong && ++this.strongRuns === 3) mainSafe();
-    const p = this.phone.push(m.score, now);
+    this.faceOn = m.face !== undefined; this.faceMs = m.faceMs;
+    const h = m.face === undefined || this.luma < DARK_LUMA ? null : this.head.push(m.face, now);
+    this.limit = this.head.down ? PHONE_SUSPECT_DOWN : PHONE_SUSPECT;
+    const p = this.phone.push(m.score, now, this.limit);
+    if (h === 'start' && this.phone.level === 'none') { this.headId = uid(); this.emit({ id: this.headId, kind: 'phone', at: now, detail: 'headdown' }); }
+    if (h === 'end') this.endHead(now);
     if (p === 'suspect' || (p === 'sure' && !this.phoneId)) this.phoneId = uid();
     if (p === 'suspect' || p === 'sure') this.emitPhone(now);
     if (p === 'end') { this.emit({ id: this.phoneId, kind: 'phone', at: now, ended: true }); this.phoneId = ''; }
@@ -187,6 +196,11 @@ class CameraEngine {
     this.state = this.cover.covered ? 'covered' : 'on';
     this.ping();
   }
+
+  private endHead(at: number) { if (this.headId) this.emit({ id: this.headId, kind: 'phone', at, detail: 'headdown', ended: true }); this.headId = ''; }
+  get headDown() { return this.head.active; }
+  get headAngle() { return this.head.rel; }
+  get headReady() { return this.head.ready; }
 
   /** Cùng một mã cho cả lần: báo "nghi" trước, khi chắc thì gửi lại để nâng mức. */
   private emitPhone(at: number) { this.emit({ id: this.phoneId, kind: 'phone', at, confidence: this.score, detail: this.phone.level === 'suspect' ? 'suspect' : undefined }); }
