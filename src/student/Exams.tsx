@@ -6,13 +6,16 @@ import { useApi } from '../ui/useApi';
 import { Badge, Empty, ErrorBox, Field, Modal, PageLoading, Spinner } from '../ui/kit';
 import { StudentHeader } from './StudentLayout';
 import { useToast } from '../ui/toast';
+import { get } from '../api';
+import { camera, isFailed, isMobileDevice, isRunning, useCamera } from '../camera/engine';
+import { CameraRules, CameraSetup } from '../camera/StudentCamera';
 import { askNotificationPermission, initAudio } from '../lib/alarm';
 
 const PHASE_TONE: Record<string, any> = { scheduled: 'amber', ongoing: 'emerald', ended: 'slate', published: 'violet' };
 const SUBMIT_LABEL: Record<string, string> = { manual: 'Tự nộp', timeout: 'Hết giờ', violation: 'Khóa do vi phạm', teacher: 'Giáo viên thu bài' };
 import { DEFAULT_STEPS, pct, stepsOf } from '../lib/penalty';
 
-export function ProctorRules({ steps = DEFAULT_STEPS }: { steps?: number[] }) {
+export function ProctorRules({ steps = DEFAULT_STEPS, camera: withCamera = false }: { steps?: number[]; camera?: boolean }) {
   return (
     <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
       <div className="mb-2 flex items-center gap-2 font-semibold"><ShieldAlert className="h-4 w-4" /> Quy chế giám sát phòng thi</div>
@@ -25,7 +28,7 @@ export function ProctorRules({ steps = DEFAULT_STEPS }: { steps?: number[] }) {
         <li>Mức trừ không cộng dồn: Điểm cuối cùng = Điểm bài làm × (1 − tỷ lệ trừ).</li>
         <li>Tải lại trang hoặc mất mạng ngắn <b>không</b> tự động bị coi là vi phạm. Bài làm được lưu tự động trên máy chủ.</li>
       </ul>
-      <div className="mt-2 text-xs">Hệ thống không sử dụng webcam, microphone hay ghi màn hình. Đây chỉ là công cụ hỗ trợ giám sát; giáo viên là người xem xét và quyết định cuối cùng.</div>
+      <div className="mt-2 text-xs">{withCamera ? 'Hệ thống không dùng microphone và không ghi màn hình.' : 'Hệ thống không sử dụng webcam, microphone hay ghi màn hình.'} Đây chỉ là công cụ hỗ trợ giám sát; giáo viên là người xem xét và quyết định cuối cùng.</div>
     </div>
   );
 }
@@ -38,6 +41,16 @@ export default function Exams() {
   const [code, setCode] = useState('');
   const [accept, setAccept] = useState(false);
   const [busy, setBusy] = useState(false);
+
+  // Camera: chỉ hỏi khi giáo viên yêu cầu. Không hỏi được máy chủ thì vẫn cho vào thi như bình thường.
+  const cam = useCamera();
+  const [needCam, setNeedCam] = useState(false);
+  const camOk = !needCam || isRunning(cam.state) || isFailed(cam.state);
+  const open = (e: any) => {
+    setStarting(e); setCode(''); setAccept(false); setNeedCam(false);
+    if (!isMobileDevice()) get(`/exams/${e.id}/camera`).then((r) => setNeedCam(!!r.required), () => {});
+  };
+  const close = () => { camera.stop(); setStarting(null); };
 
   const begin = async () => {
     initAudio();
@@ -85,23 +98,24 @@ export default function Exams() {
               )}
               <div className="mt-4 flex justify-end">
                 {e.active_attempt_id ? <button className="btn-teal rounded-full px-5 py-2.5" onClick={() => { initAudio(); nav(`/exam/${e.active_attempt_id}`); }}><Play className="h-4 w-4" /> Tiếp tục làm bài</button>
-                  : e.phase === 'ongoing' && e.remaining > 0 ? <button className="btn-primary rounded-full px-5 py-2.5" onClick={() => { setStarting(e); setCode(''); setAccept(false); }}><Play className="h-4 w-4" /> Bắt đầu làm bài</button>
+                  : e.phase === 'ongoing' && e.remaining > 0 ? <button className="btn-primary rounded-full px-5 py-2.5" onClick={() => open(e)}><Play className="h-4 w-4" /> Bắt đầu làm bài</button>
                   : <button className="btn-outline rounded-full" disabled>{e.phase === 'scheduled' ? 'Chưa đến giờ làm bài' : e.remaining <= 0 ? 'Đã hết lượt làm bài' : 'Đã đóng'}</button>}
               </div>
             </div>
           ))}
         </div>
       )}
-      <Modal open={!!starting} onClose={() => setStarting(null)} title={starting?.title} width="max-w-xl"
-        footer={<><button className="btn-outline" onClick={() => setStarting(null)}>Hủy</button><button className="btn-primary" disabled={busy || (starting?.proctoring_enabled && !accept) || (starting?.need_code && !code.trim())} onClick={begin}>{busy && <Spinner />} Vào phòng thi</button></>}>
+      <Modal open={!!starting} onClose={close} title={starting?.title} width="max-w-xl"
+        footer={<><button className="btn-outline" onClick={close}>Hủy</button><button className="btn-primary" disabled={busy || !camOk || (starting?.proctoring_enabled && !accept) || (starting?.need_code && !code.trim())} onClick={begin}>{busy && <Spinner />} Vào phòng thi</button></>}>
         {starting && (
           <div className="space-y-4 text-sm">
             <div className="rounded-lg bg-brand-50 p-3 text-brand-900">Thời gian làm bài <b>{starting.duration_minutes} phút</b>, tính từ lúc bấm "Vào phòng thi" (không vượt quá giờ đóng đề). Đề được tạo riêng cho bạn và không thay đổi khi tải lại trang.</div>
             {starting.need_code && <Field label="Mã truy cập"><input className="input" autoFocus value={code} onChange={(e) => setCode(e.target.value)} placeholder="Nhập mã giáo viên cung cấp" /></Field>}
             {starting.proctoring_enabled && <>
-              <ProctorRules steps={stepsOf(starting)} />
+              <ProctorRules camera={needCam} steps={stepsOf(starting)} />
               <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={accept} onChange={(e) => setAccept(e.target.checked)} /> <span>Tôi đã đọc và đồng ý tuân thủ quy chế giám sát. Tôi cho phép trình duyệt phát âm thanh và hiển thị thông báo cảnh báo.</span></label>
             </>}
+            {needCam && <><CameraRules /><CameraSetup cam={cam} /></>}
           </div>
         )}
       </Modal>

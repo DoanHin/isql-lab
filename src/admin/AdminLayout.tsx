@@ -4,6 +4,7 @@ import { useState } from 'react';
 import clsx from 'clsx';
 import { useAuth } from '../auth';
 import { Logo } from '../ui/kit';
+import CameraAlerts from './CameraAlerts';
 
 const NAV = [
   { to: '/admin', label: 'Tổng quan', icon: LayoutDashboard, end: true },
@@ -45,6 +46,7 @@ export default function AdminLayout() {
       {open && <div className="fixed inset-0 z-40 flex lg:hidden"><div className="h-full">{side}</div><div className="flex-1 bg-black/40" onClick={() => setOpen(false)} /></div>}
       <div className="min-w-0 flex-1">
         <div className="flex h-12 items-center border-b bg-white px-4 lg:hidden"><button onClick={() => setOpen(true)}><Menu className="h-5 w-5" /></button><span className="ml-3 font-semibold">Quản trị iSQL Lab</span></div>
+        <CameraAlerts />
         <main className="mx-auto max-w-[1400px] p-4 lg:p-6"><Outlet /></main>
       </div>
     </div>

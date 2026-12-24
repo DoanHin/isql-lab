@@ -5,6 +5,7 @@ import { Radio, RotateCw, EyeOff } from 'lucide-react';
 import { get, fmtDate, fmtNum } from '../api';
 import { useApi } from '../ui/useApi';
 import { Badge, Empty, ErrorBox, PageHeader, PageLoading, Stat } from '../ui/kit';
+import CameraPanel from './CameraPanel';
 import AttemptDetail from './AttemptDetail';
 
 const ST: Record<string, [string, any]> = { in_progress: ['Đang làm', 'emerald'], submitted: ['Đã nộp', 'brand'], locked: ['Bị khóa', 'rose'] };
@@ -42,6 +43,7 @@ export default function Monitor() {
           <Stat label="Bị khóa" tone="rose" value={att.filter((a: any) => a.status === 'locked').length} />
           <Stat label="Chưa vào thi" tone="slate" value={data.notStarted.length} />
         </div>
+        <CameraPanel examId={examId} />
         <div className="card overflow-x-auto"><table className="table-std">
           <thead><tr><th>Lớp</th><th>STT</th><th>Họ và tên</th><th>Mã đề</th><th>Trạng thái</th><th>Tiến độ</th><th>Còn lại</th><th>Vi phạm</th><th>Hoạt động cuối</th><th>Điểm</th></tr></thead>
           <tbody>{att.map((a: any) => {

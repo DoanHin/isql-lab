@@ -11,6 +11,7 @@ const LABELS: Record<string, string> = {
   'question.create': 'Thêm câu hỏi', 'question.update': 'Sửa câu hỏi', 'question.delete': 'Xóa câu hỏi', 'question.import': 'Nhập câu hỏi', 'question.export': 'Xuất câu hỏi', 'question.duplicate': 'Nhân bản câu hỏi', 'question.status': 'Đổi trạng thái câu hỏi',
   'dbset.create': 'Thêm bộ CSDL', 'dbset.update': 'Sửa bộ CSDL', 'dbset.delete': 'Xóa bộ CSDL', 'sqltask.create': 'Thêm bài SQL', 'sqltask.update': 'Sửa bài SQL', 'sqltask.delete': 'Xóa bài SQL', 'sqltask.status': 'Đổi trạng thái bài SQL', 'sqltask.verify_all': 'Kiểm chứng bài SQL',
   'testcase.create': 'Thêm bộ test', 'testcase.update': 'Sửa bộ test', 'testcase.delete': 'Xóa bộ test', 'testcase.generate': 'Sinh bộ test ẩn',
+  'camera.on': 'Yêu cầu bật camera', 'camera.off': 'Tắt yêu cầu camera',
   'class.create': 'Thêm lớp', 'class.delete': 'Xóa lớp', 'topic.create': 'Thêm chủ đề', 'topic.update': 'Sửa chủ đề', 'settings.update': 'Cập nhật cài đặt',
 };
 export const actionLabel = (a: string) => LABELS[a] || a;
