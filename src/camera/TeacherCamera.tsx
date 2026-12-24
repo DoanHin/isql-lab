@@ -70,9 +70,8 @@ export function CameraControls({ required, students, events, busy, onAll, onStud
             {students.map((s) => { const on = s.override ?? required; const st = stateOf(s, on); return (
               <li key={s.user_id} className="flex items-center gap-3 px-3 py-1.5 text-sm">
                 <Switch on={on} disabled={busy} label={`Camera của ${s.full_name}`} onChange={(v) => onStudent(s.user_id, v)} />
-                <span className="min-w-0 flex-1 truncate">{s.class_name && <span className="text-slate-500">{s.class_name} · {s.seq_no}. </span>}<b className="font-medium">{s.full_name}</b></span>
+                <span className="min-w-0 flex-1"><span className="block">{s.class_name && <span className="text-slate-500">{s.class_name} · {s.seq_no}. </span>}<b className="font-medium">{s.full_name}</b></span><span className={clsx('block text-xs', st.c)}>{st.t}</span></span>
                 {s.phone_count > 0 && <span className="shrink-0 rounded-full bg-rose-100 px-2 py-0.5 text-xs font-semibold text-rose-700">Điện thoại: {s.phone_count} lần</span>}
-                <span className={clsx('shrink-0 text-xs', st.c)}>{st.t}</span>
               </li>); })}
             {!students.length && <li className="px-3 py-3 text-sm text-slate-400">Chưa có học sinh.</li>}
           </ul>

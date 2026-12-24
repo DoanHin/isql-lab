@@ -2,11 +2,12 @@ import { db } from '../db.js';
 import { route, HttpError, int, num, str, uuid, isUuid } from '../http.js';
 import { xlsxResponse } from '../excel.js';
 import { logActivity, round } from '../util.js';
+import { MAX_STEPS, stepsOf } from '../../src/lib/penalty.js';
 import { checkFeasibility, countOf, examPhase, finalizeAttempt, gradeAttempt, normalizeMatrix, recomputeFinal, releaseExam, ruleFor, sweepExpired, PHASE_LABEL, SLOT_LABEL } from '../exam/engine.js';
 import { fmt } from './admin.js';
 
 const KINDS = ['regular', 'midterm', 'final', 'mock', 'practical'];
-const SUBMIT_LABEL: Record<string, string> = { manual: 'Tự nộp', timeout: 'Hết giờ', violation: 'Vi phạm lần 4', teacher: 'Giáo viên thu bài' };
+const SUBMIT_LABEL: Record<string, string> = { manual: 'Tự nộp', timeout: 'Hết giờ', violation: 'Khóa do vi phạm', teacher: 'Giáo viên thu bài' };
 const ATT_STATUS: Record<string, string> = { in_progress: 'Đang làm', submitted: 'Đã nộp', locked: 'Bị khóa (vi phạm)' };
 
 /** Giờ mở/đóng riêng của từng lớp: { [classId]: { open_at, close_at } }; để trống = dùng giờ chung. */
@@ -50,11 +51,20 @@ function parseExam(b: any) {
       mcq_points: num(c.mcq_points, 'Điểm trắc nghiệm', { min: 0, max: 1000, def: 0 }), tf_points: num(c.tf_points, 'Điểm đúng/sai', { min: 0, max: 1000, def: 0 }), sql_points: num(c.sql_points, 'Điểm SQL', { min: 0, max: 1000, def: 0 }),
       tf_scoring: c.tf_scoring === 'per_statement' ? 'per_statement' : 'ladder', sql_scoring: c.sql_scoring === 'all_tests' ? 'all_tests' : 'proportional',
       shuffle_questions: c.shuffle_questions !== false, shuffle_options: c.shuffle_options !== false, proctoring_enabled: c.proctoring_enabled !== false,
-      lock_penalty: num(c.lock_penalty, 'Mức trừ khi khóa bài', { min: 0, max: 1, def: 0.5 }),
+      ...parsePenalty(c),
       show_score_after_submit: !!c.show_score_after_submit, show_answers_after_publish: c.show_answers_after_publish !== false,
       allowed_database_set_ids: (Array.isArray(c.allowed_database_set_ids) ? c.allowed_database_set_ids : []).map(Number).filter((x: number) => Number.isInteger(x) && x > 0),
     },
   };
+}
+
+/** Mức trừ từng lần rời trang; lần cuối là lần khóa bài nên cũng là lock_penalty. Không gửi lên = cách tính cũ. */
+function parsePenalty(c: any): { lock_penalty: number; penalty_steps: number[] | null } {
+  if (c.penalty_steps == null) return { lock_penalty: num(c.lock_penalty, 'Mức trừ khi khóa bài', { min: 0, max: 1, def: 0.5 }), penalty_steps: null };
+  if (!Array.isArray(c.penalty_steps) || !c.penalty_steps.length || c.penalty_steps.length > MAX_STEPS) throw new HttpError(400, `Số lần vi phạm thì khóa bài phải từ 1 đến ${MAX_STEPS}.`);
+  const steps: number[] = c.penalty_steps.map((v: unknown, i: number) => num(v, `Mức trừ lần ${i + 1}`, { min: 0, max: 1 }));
+  if (steps.some((v, i) => i > 0 && v < steps[i - 1])) throw new HttpError(400, 'Mức trừ của lần sau không được thấp hơn lần trước.');
+  return { lock_penalty: steps[steps.length - 1], penalty_steps: steps };
 }
 
 /** Khung giờ tổng của đề = từ giờ mở sớm nhất đến giờ đóng muộn nhất trong các lớp. */
@@ -70,6 +80,7 @@ async function loadExam(id: string) {
   const cls = await db()`select class_id, open_at, close_at from exam_classes where exam_id = ${id}`;
   e.class_ids = cls.map((r) => r.class_id);
   e.class_times = Object.fromEntries(cls.filter((r) => r.open_at || r.close_at).map((r) => [r.class_id, { open_at: r.open_at, close_at: r.close_at }]));
+  [{ n: e.attempt_count }] = await db()`select count(*)::int as n from exam_attempts where exam_id = ${id}`;
   e.phase = examPhase(windowOf(e, cls)); e.phase_label = PHASE_LABEL[e.phase];
   return e;
 }
@@ -92,7 +103,7 @@ route('POST', '/admin/exams', 'admin', async (ctx) => {
   const p = parseExam(ctx.body || {});
   const id = await db().begin(async (tx) => {
     const [e] = await tx`insert into exams ${tx({ ...p.exam, created_by: ctx.user!.id })} returning id`;
-    await tx`insert into exam_configs ${tx({ exam_id: e.id, ...p.cfg, matrix: tx.json(p.cfg.matrix as any) } as any)}`;
+    await tx`insert into exam_configs ${tx({ exam_id: e.id, ...p.cfg, matrix: tx.json(p.cfg.matrix as any), penalty_steps: p.cfg.penalty_steps && tx.json(p.cfg.penalty_steps) } as any)}`;
     await saveClasses(tx, e.id, p.classIds, p.classTimes);
     return e.id;
   });
@@ -107,12 +118,14 @@ route('PUT', '/admin/exams/:id', 'admin', async (ctx) => {
   await db().begin(async (tx) => {
     if (cur.status === 'draft') {
       await tx`update exams set ${tx(p.exam as any)}, updated_at = now() where id = ${id}`;
-      await tx`update exam_configs set ${tx({ ...p.cfg, matrix: tx.json(p.cfg.matrix as any) } as any)} where exam_id = ${id}`;
+      await tx`update exam_configs set ${tx({ ...p.cfg, matrix: tx.json(p.cfg.matrix as any), penalty_steps: p.cfg.penalty_steps && tx.json(p.cfg.penalty_steps) } as any)} where exam_id = ${id}`;
     } else {
       // Đề đã phát hành: chỉ cho sửa thông tin không làm thay đổi đề đã sinh
       const { title, description, open_at, close_at, access_code, max_attempts } = p.exam;
       await tx`update exams set title = ${title}, description = ${description}, open_at = ${open_at}, close_at = ${close_at}, access_code = ${access_code}, max_attempts = ${max_attempts}, updated_at = now() where id = ${id}`;
       await tx`update exam_configs set proctoring_enabled = ${p.cfg.proctoring_enabled}, show_score_after_submit = ${p.cfg.show_score_after_submit}, show_answers_after_publish = ${p.cfg.show_answers_after_publish} where exam_id = ${id}`;
+      // Mức xử lí vi phạm chỉ đổi được khi chưa có học sinh nào vào làm, để cả lớp chung một quy định.
+      if (p.cfg.penalty_steps && !cur.attempt_count) await tx`update exam_configs set penalty_steps = ${tx.json(p.cfg.penalty_steps)}, lock_penalty = ${p.cfg.lock_penalty} where exam_id = ${id}`;
     }
     await saveClasses(tx, id, p.classIds, p.classTimes);
   });
@@ -136,8 +149,8 @@ route('POST', '/admin/exams/:id/duplicate', 'admin', async (ctx) => {
   const id = await db().begin(async (tx) => {
     const [n] = await tx`insert into exams(title, description, kind, duration_minutes, access_code, max_attempts, total_points, created_by)
       values (${e.title + ' (bản sao)'}, ${e.description}, ${e.kind}, ${e.duration_minutes}, ${e.access_code}, ${e.max_attempts}, ${e.total_points}, ${ctx.user!.id}) returning id`;
-    await tx`insert into exam_configs(exam_id, matrix, mcq_points, tf_points, sql_points, tf_scoring, sql_scoring, shuffle_questions, shuffle_options, proctoring_enabled, lock_penalty, show_score_after_submit, show_answers_after_publish, allowed_database_set_ids)
-      values (${n.id}, ${tx.json(c.matrix)}, ${c.mcq_points}, ${c.tf_points}, ${c.sql_points}, ${c.tf_scoring}, ${c.sql_scoring}, ${c.shuffle_questions}, ${c.shuffle_options}, ${c.proctoring_enabled}, ${c.lock_penalty}, ${c.show_score_after_submit}, ${c.show_answers_after_publish}, ${c.allowed_database_set_ids})`;
+    await tx`insert into exam_configs(exam_id, matrix, mcq_points, tf_points, sql_points, tf_scoring, sql_scoring, shuffle_questions, shuffle_options, proctoring_enabled, lock_penalty, penalty_steps, show_score_after_submit, show_answers_after_publish, allowed_database_set_ids)
+      values (${n.id}, ${tx.json(c.matrix)}, ${c.mcq_points}, ${c.tf_points}, ${c.sql_points}, ${c.tf_scoring}, ${c.sql_scoring}, ${c.shuffle_questions}, ${c.shuffle_options}, ${c.proctoring_enabled}, ${c.lock_penalty}, ${c.penalty_steps ? tx.json(c.penalty_steps) : null}, ${c.show_score_after_submit}, ${c.show_answers_after_publish}, ${c.allowed_database_set_ids})`;
     for (const cid of e.class_ids) await tx`insert into exam_classes(exam_id, class_id) values (${n.id}, ${cid})`; // bản sao không chép giờ riêng
     return n.id;
   });
@@ -262,9 +275,9 @@ route('POST', '/admin/attempts/:id/penalty', 'admin', async (ctx) => {
   const id = uuid(ctx.params.id);
   const reason = str(ctx.body?.reason, 'Lý do điều chỉnh', { min: 3, max: 500 });
   const reset = ctx.body?.reset === true;
-  const [before] = await db()`select a.penalty_rate, a.penalty_override, a.violation_count, a.final_score, c.lock_penalty from exam_attempts a join exam_configs c on c.exam_id = a.exam_id where a.id = ${id}`;
+  const [before] = await db()`select a.penalty_rate, a.penalty_override, a.violation_count, a.final_score, c.lock_penalty, to_jsonb(c)->'penalty_steps' as penalty_steps from exam_attempts a join exam_configs c on c.exam_id = a.exam_id where a.id = ${id}`;
   if (!before) throw new HttpError(404, 'Không tìm thấy lượt thi.');
-  const rate = reset ? ruleFor(before.violation_count, Number(before.lock_penalty)).rate : num(ctx.body?.penalty_rate, 'Tỷ lệ trừ điểm', { min: 0, max: 1 });
+  const rate = reset ? ruleFor(before.violation_count, stepsOf(before)).rate : num(ctx.body?.penalty_rate, 'Tỷ lệ trừ điểm', { min: 0, max: 1 });
   await db()`update exam_attempts set penalty_rate = ${rate}, penalty_override = ${!reset} where id = ${id}`;
   const after = await recomputeFinal(id);
   await adjustLog(id, 'penalty', before, { penalty_rate: rate, final_score: after.final_score, override: !reset }, reason, ctx.user!.id);
@@ -278,9 +291,9 @@ route('POST', '/admin/violations/:id/void', 'admin', async (ctx) => {
   const voided = ctx.body?.voided !== false;
   const [v] = await db()`update exam_violations set voided = ${voided} where id = ${vid} returning attempt_id`;
   if (!v) throw new HttpError(404, 'Không tìm thấy vi phạm.');
-  const [before] = await db()`select a.violation_count, a.penalty_rate, a.penalty_override, a.final_score, c.lock_penalty from exam_attempts a join exam_configs c on c.exam_id = a.exam_id where a.id = ${v.attempt_id}`;
+  const [before] = await db()`select a.violation_count, a.penalty_rate, a.penalty_override, a.final_score, c.lock_penalty, to_jsonb(c)->'penalty_steps' as penalty_steps from exam_attempts a join exam_configs c on c.exam_id = a.exam_id where a.id = ${v.attempt_id}`;
   const [{ n }] = await db()`select count(*)::int as n from exam_violations where attempt_id = ${v.attempt_id} and not voided`;
-  const rate = before.penalty_override ? Number(before.penalty_rate) : ruleFor(n, Number(before.lock_penalty)).rate;
+  const rate = before.penalty_override ? Number(before.penalty_rate) : ruleFor(n, stepsOf(before)).rate;
   await db()`update exam_attempts set violation_count = ${n}, penalty_rate = ${rate} where id = ${v.attempt_id}`;
   const after = await recomputeFinal(v.attempt_id);
   await adjustLog(v.attempt_id, 'violation_void', before, { violation_count: n, penalty_rate: rate, final_score: after.final_score, violation_id: vid, voided }, reason, ctx.user!.id);

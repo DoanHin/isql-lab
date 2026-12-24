@@ -1,13 +1,12 @@
 /**
- * Trang demo /demo-camera: camera và bộ nhận diện là thật, còn lớp học là giả.
+ * Demo camera: camera và bộ nhận diện là thật, còn lớp học là giả.
  * KHÔNG gọi API nào, không cần đăng nhập, không đọc hay ghi CSDL. Đóng trang là hết.
  */
 import { useEffect, useRef, useState } from 'react';
-import { Logo } from '../ui/kit';
-import { isFailed, isMobileDevice, isRunning, useCamera, type CamEvent } from './engine';
-import { CameraPill, CameraPreview, CameraRules, CameraSetup } from './StudentCamera';
-import { AlertBanner, CameraControls, type CamAlert, type CamStudent } from './TeacherCamera';
-import { useAlertSound } from './useAlertSound';
+import { isFailed, isMobileDevice, isRunning, useCamera, type CamEvent } from '../camera/engine';
+import { CameraPill, CameraPreview, CameraRules, CameraSetup } from '../camera/StudentCamera';
+import { AlertBanner, CameraControls, type CamAlert, type CamStudent } from '../camera/TeacherCamera';
+import { useAlertSound } from '../camera/useAlertSound';
 
 const ME = 'me';
 const FAKE: CamStudent[] = [
@@ -46,11 +45,7 @@ export default function CameraDemo() {
   const students = FAKE.map((s) => ({ ...s, override: over[s.user_id] ?? null, ...(s.user_id === ME ? { state: cam.state, phone_count: phones } : {}) }));
 
   return (
-    <div className="min-h-screen bg-slate-50">
-      <header className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b bg-white px-4 py-3">
-        <Logo size={30} />
-        <div className="text-sm"><b>Bản demo camera.</b> Lớp học ở đây là giả, không dùng dữ liệu thật và không ảnh hưởng trang đang chạy.</div>
-      </header>
+    <div>
       {mobile && <div className="bg-amber-50 px-4 py-2 text-sm text-amber-900">Bạn đang mở bằng điện thoại. Trong bài thi thật, học sinh dùng điện thoại không bị yêu cầu camera. Hãy mở trang này trên máy tính để thử.</div>}
       <div className="grid gap-4 p-4 xl:grid-cols-2">
         <section className="min-w-0 space-y-3">

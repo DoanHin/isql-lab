@@ -26,6 +26,7 @@ export function isMobileDevice() {
 }
 
 const MIN_GAP = 700;
+const ASK_TIMEOUT = 30_000;
 const LOAD_TIMEOUT = 90_000;
 const REPLY_TIMEOUT = 20_000;
 
@@ -33,7 +34,6 @@ class CameraEngine {
   state: CamState = 'idle';
   stream: MediaStream | null = null;
   score = 0; box: Box | null = null; ms = 0;
-  askingSince = 0;
   private onEvent: ((e: CamEvent) => void) | null = null;
   private listeners = new Set<() => void>();
   private video: HTMLVideoElement | null = null;
@@ -61,15 +61,20 @@ class CameraEngine {
     if (isRunning(this.state) || this.state === 'asking') return;
     const run = ++this.run;
     if (!navigator.mediaDevices?.getUserMedia) { this.fail('missing'); return; }
-    this.askingSince = Date.now(); this.set('asking');
+    this.set('asking');
+    // Hộp xin quyền bị bỏ qua hoặc bị trình duyệt ẩn: không để học sinh kẹt mãi ở đây.
+    this.guard = window.setTimeout(() => { if (run === this.run) { this.run++; this.fail('denied'); } }, ASK_TIMEOUT);
     let stream: MediaStream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 15 }, facingMode: 'user' } });
     } catch (e: any) {
-      if (run === this.run) this.fail(e?.name === 'NotAllowedError' || e?.name === 'SecurityError' ? 'denied' : 'missing');
+      if (run !== this.run) return;
+      clearTimeout(this.guard);
+      this.fail(e?.name === 'NotAllowedError' || e?.name === 'SecurityError' ? 'denied' : 'missing');
       return;
     }
     if (run !== this.run) { stream.getTracks().forEach((t) => t.stop()); return; }
+    clearTimeout(this.guard);
     this.stream = stream;
     stream.getVideoTracks()[0].addEventListener('ended', () => { if (run === this.run) { this.release(); this.fail('lost'); } });
     const v = document.createElement('video');
@@ -148,8 +153,6 @@ class CameraEngine {
   }
 
   get phoneActive() { return this.phone.active; }
-  /** Hộp xin quyền camera của trình duyệt làm trang mất tiêu điểm; không tính đó là rời trang (tối đa 30 giây). */
-  get prompting() { return this.state === 'asking' && Date.now() - this.askingSince < 30_000; }
 }
 
 export const camera = new CameraEngine();

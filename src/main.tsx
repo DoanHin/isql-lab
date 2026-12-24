@@ -6,12 +6,12 @@ import { AuthProvider } from './auth';
 import { ToastProvider } from './ui/toast';
 import './index.css';
 
-// Trang demo camera chạy độc lập: không đăng nhập, không gọi máy chủ, không đụng tới CSDL.
-const CameraDemo = lazy(() => import('./camera/CameraDemo'));
-const demo = /^\/demo-camera\/?$/.test(window.location.pathname);
+// Trang demo chạy độc lập: không đăng nhập, không gọi máy chủ, không đụng tới CSDL.
+const Demo = lazy(() => import('./demo/Demo'));
+const demo = /^\/demo\/?$/.test(window.location.pathname);
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
-  demo ? <Suspense fallback={null}><CameraDemo /></Suspense> : <React.StrictMode>
+  demo ? <Suspense fallback={null}><Demo /></Suspense> : <React.StrictMode>
     <BrowserRouter>
       <ToastProvider>
         <AuthProvider>
