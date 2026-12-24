@@ -492,4 +492,46 @@ run('iSQL Lab – kiểm thử quy trình', () => {
     await admin.put(`/admin/exams/${ok.data.id}`, { ...base, class_times: { [a.classId]: { open_at: iso(-60_000), close_at: iso(3600_000) }, [b.classId]: { open_at: iso(-1000), close_at: iso(3600_000) } } });
     expect((await b.c.post(`/exams/${ok.data.id}/start`, {})).status).toBe(200);
   });
+
+  it('Camera: bật/tắt cho cả đề và từng học sinh, báo giáo viên, không trừ điểm', async () => {
+    const [att] = await sql()`select a.id, a.exam_id, a.user_id from exam_attempts a join users u on u.id = a.user_id where u.username = 'gio_a'`;
+    const [other] = await sql()`select id from users where username = 'gio_b'`;
+    const s = new Client(); await s.post('/auth/login', { username: 'gio_a', password: 'matkhau123' });
+    const send = (body: any = {}) => s.post(`/attempts/${att.id}/camera`, body);
+    const E = `/admin/exams/${att.exam_id}/camera`;
+    // mặc định tắt → đề cũ không bị ảnh hưởng
+    expect((await send()).data).toEqual({ available: true, required: false });
+    expect((await admin.put(E, { required: true })).status).toBe(200);
+    expect((await send({ state: 'on' })).data.required).toBe(true);
+    expect((await s.get(`/exams/${att.exam_id}/camera`)).data.required).toBe(true);
+    // tắt riêng một bạn; bật lại cả đề vẫn giữ ngoại lệ
+    await admin.put(`${E}/students/${att.user_id}`, { required: false });
+    expect((await send()).data.required).toBe(false);
+    await admin.put(E, { required: true });
+    expect((await send()).data.required).toBe(false);
+    // tắt cả đề, bật riêng một bạn; "Tắt tất cả" thì tắt hết
+    await admin.put(E, { required: false }); await admin.put(`${E}/students/${att.user_id}`, { required: true });
+    expect((await send()).data.required).toBe(true);
+    await admin.put(E, { required: false });
+    expect((await send()).data.required).toBe(false);
+    await admin.put(E, { required: true });
+    // phát hiện điện thoại: chống trùng, hiện trong cảnh báo, không tính vi phạm
+    await send({ state: 'on', events: [{ id: 'p1', kind: 'phone', at: Date.now(), confidence: 0.8 }] });
+    await send({ state: 'on', events: [{ id: 'p1', kind: 'phone', at: Date.now(), confidence: 0.8 }, { id: 'x', kind: 'la' }] });
+    let al = (await admin.get('/admin/camera/alerts')).data;
+    expect(al.active).toBe(true); expect(al.alerts.length).toBe(1); expect(al.alerts[0].kind).toBe('phone'); expect(al.alerts[0].class_name).toBe('11C1');
+    await send({ events: [{ id: 'p1', kind: 'phone', at: Date.now() + 5000, ended: true }] });
+    const panel = (await admin.get(E)).data;
+    expect(panel.events[0].ended_at).not.toBeNull();
+    expect(panel.students.find((x: any) => x.user_id === att.user_id)).toMatchObject({ state: 'on', phone_count: 1 });
+    const [a] = await sql()`select violation_count, penalty_rate, status from exam_attempts where id = ${att.id}`;
+    expect(a).toMatchObject({ violation_count: 0, penalty_rate: 0, status: 'in_progress' });
+    await admin.post('/admin/camera/alerts/seen', { ids: [al.alerts[0].id] });
+    expect((await admin.get('/admin/camera/alerts')).data.alerts.length).toBe(0);
+    // phân quyền
+    const b = new Client(); await b.post('/auth/login', { username: 'gio_b', password: 'matkhau123' });
+    expect((await b.post(`/attempts/${att.id}/camera`, { state: 'on' })).status).toBe(404);
+    expect((await b.put(`${E}/students/${other.id}`, { required: false })).status).toBe(403);
+    expect((await b.get('/admin/camera/alerts')).status).toBe(403);
+  });
 });

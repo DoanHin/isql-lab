@@ -10,6 +10,9 @@ import ResultView, { type RunResult } from '../components/ResultView';
 import SchemaDiagram from '../components/SchemaDiagram';
 import DataTables from '../components/DataTables';
 import { editorSchema, tableLabels } from '../lib/schema';
+import { useExamCamera } from '../camera/useExamCamera';
+import { camera } from '../camera/engine';
+import { CameraGate, CameraPill } from '../camera/StudentCamera';
 import { initAudio, notify, startAlarm, stopAlarm, uid } from '../lib/alarm';
 
 type Ans = { choice?: string | null; statements?: Record<string, boolean | null>; sql?: string; flagged?: boolean };
@@ -135,6 +138,10 @@ export default function ExamRoom() {
 
   useEffect(() => { if (inProgress && deadline && remaining <= 0) doSubmit(true); }, [inProgress, deadline, remaining, doSubmit]);
 
+  // ---------------- camera (chỉ báo giáo viên, không trừ điểm) ----------------
+  const { cam, need: camNeed, gate: camGate, skip: camSkip } = useExamCamera(id, !!inProgress);
+  useEffect(() => { if (data?.finished) camera.stop(); }, [data?.finished]);
+
   // ---------------- giám sát rời trang ----------------
   const proctor = !!(inProgress && data.exam.proctoring_enabled);
   const outboxKey = `isql:vio:${id}`;
@@ -194,7 +201,13 @@ export default function ExamRoom() {
     const onBlur = () => {
       // blur chỉ là tín hiệu bổ sung: chỉ tính khi mất tiêu điểm kéo dài ≥ 3 giây (tránh hộp thoại hệ thống thoáng qua)
       if (blurTimer.current) clearTimeout(blurTimer.current);
-      blurTimer.current = window.setTimeout(() => { if (!document.hasFocus()) leave('blur'); }, 3000);
+      const check = () => {
+        if (document.hasFocus()) return;
+        // Hộp xin quyền camera của trình duyệt làm trang mất tiêu điểm: chờ học sinh trả lời rồi mới xét.
+        if (camera.prompting) { blurTimer.current = window.setTimeout(check, 3000); return; }
+        leave('blur');
+      };
+      blurTimer.current = window.setTimeout(check, 3000);
     };
     const onFocus = () => { if (document.visibilityState === 'visible') back(); };
     const onBeforeUnload = () => { reloading.current = true; };
@@ -279,6 +292,7 @@ export default function ExamRoom() {
           </div>
           <div className="hidden items-center gap-1 text-xs text-slate-500 md:flex">{!online || saveState === 'offline' ? <><WifiOff className="h-4 w-4 text-rose-500" /> Mất kết nối – đang lưu tạm, sẽ gửi lại</> : saveState === 'saving' ? <><Spinner /> Đang lưu...</> : saveState === 'pending' ? <><Save className="h-4 w-4 text-amber-500" /> Chưa lưu</> : <><Wifi className="h-4 w-4 text-emerald-500" /> Đã lưu {lastSaved ? lastSaved.toLocaleTimeString('vi-VN') : ''}</>}</div>
           {data.exam.proctoring_enabled && <div className={clsx('hidden md:flex', clsx('items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold', vc === 0 ? 'bg-slate-100 text-slate-600' : vc === 1 ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-700'))}><ShieldAlert className="h-4 w-4" /> Vi phạm: {vc}/4</div>}
+          {camNeed && <CameraPill cam={cam} />}
           <div className={clsx('flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1 font-mono text-base font-bold sm:px-3 sm:py-1.5 sm:text-lg', low ? 'animate-pulse bg-rose-100 text-rose-700' : 'bg-brand-50 text-brand-700')}><Clock className="h-4 w-4 sm:h-5 sm:w-5" />{String(mm).padStart(2, '0')}:{String(ss).padStart(2, '0')}</div>
           <button className="btn-primary shrink-0 px-3 sm:px-4" onClick={() => { save(); setConfirmSubmit(true); }}><Send className="h-4 w-4" /> Nộp<span className="hidden sm:inline"> bài</span></button>
         </div>
@@ -403,6 +417,8 @@ export default function ExamRoom() {
           <p>Sau khi nộp, bạn <b>không thể sửa</b> bài làm.</p>
         </div>
       </Modal>
+
+      {camGate && <CameraGate cam={cam} onSkip={camSkip} />}
 
       <Modal open={!!warning} onClose={() => {}} closable={false} tone={warning && warning.count >= 2 ? 'danger' : 'warning'} width="max-w-lg"
         title={<span className={clsx('flex items-center gap-2', warning && warning.count >= 2 ? 'text-rose-700' : 'text-amber-700')}><ShieldAlert className="h-5 w-5" /> Cảnh báo vi phạm quy chế – lần {warning?.count}</span>}
