@@ -1,6 +1,7 @@
 import { db } from '../db.js';
 import { route, HttpError, str, uuid, isUuid } from '../http.js';
 import { examPhase, finalizeAttempt, generateAttempt, recomputeFinal, ruleFor, sweepExpired, PHASE_LABEL } from '../exam/engine.js';
+import { stepsOf } from '../../src/lib/penalty.js';
 import { runPublic } from '../sql/grader.js';
 import { publicTables } from '../sql/sets.js';
 import { logActivity, rateLimit } from '../util.js';
@@ -9,7 +10,7 @@ const KIND_LABEL: Record<string, string> = { regular: 'Kiểm tra thường xuy�
 
 async function ownAttempt(id: string, userId: string) {
   if (!isUuid(id)) throw new HttpError(400, 'Mã lượt thi không hợp lệ.');
-  const [a] = await db()`select a.*, e.title, e.kind, e.duration_minutes, e.results_published, e.close_at, e.total_points, c.proctoring_enabled, c.lock_penalty, c.show_score_after_submit, c.show_answers_after_publish
+  const [a] = await db()`select a.*, e.title, e.kind, e.duration_minutes, e.results_published, e.close_at, e.total_points, c.proctoring_enabled, c.lock_penalty, to_jsonb(c)->'penalty_steps' as penalty_steps, c.show_score_after_submit, c.show_answers_after_publish
     from exam_attempts a join exams e on e.id = a.exam_id join exam_configs c on c.exam_id = e.id where a.id = ${id}`;
   if (!a || a.user_id !== userId) throw new HttpError(404, 'Không tìm thấy lượt thi.');
   return a;
@@ -31,7 +32,7 @@ route('GET', '/exams/available', 'student', async (ctx) => {
     select e.id, e.title, e.description, e.kind, e.status, e.results_published, e.duration_minutes, e.max_attempts, e.total_points,
       ${u.role === 'admin' ? db()`e.open_at, e.close_at` : db()`coalesce((select ec.open_at from exam_classes ec where ec.exam_id = e.id and ec.class_id = ${u.class_id}), e.open_at) as open_at,
       coalesce((select ec.close_at from exam_classes ec where ec.exam_id = e.id and ec.class_id = ${u.class_id}), e.close_at) as close_at`},
-      (e.access_code is not null and e.access_code <> '') as need_code, c.proctoring_enabled, c.show_score_after_submit,
+      (e.access_code is not null and e.access_code <> '') as need_code, c.proctoring_enabled, c.lock_penalty, to_jsonb(c)->'penalty_steps' as penalty_steps, c.show_score_after_submit,
       (select count(*)::int from exam_attempts a where a.exam_id = e.id and a.user_id = ${u.id} and a.status <> 'in_progress') as used,
       (select coalesce(sum(extra_attempts), 0)::int from exam_retake_grants g where g.exam_id = e.id and g.user_id = ${u.id}) as extra,
       (select id from exam_attempts a where a.exam_id = e.id and a.user_id = ${u.id} and a.status = 'in_progress' limit 1) as active_attempt_id
@@ -45,7 +46,7 @@ route('GET', '/exams/available', 'student', async (ctx) => {
     const allowed = e.max_attempts + e.extra;
     const showScore = e.results_published || e.show_score_after_submit;
     return {
-      ...e, kind_label: KIND_LABEL[e.kind], phase, phase_label: PHASE_LABEL[phase], remaining: Math.max(0, allowed - e.used),
+      ...e, penalty_steps: stepsOf(e), kind_label: KIND_LABEL[e.kind], phase, phase_label: PHASE_LABEL[phase], remaining: Math.max(0, allowed - e.used),
       attempts: attempts.filter((a) => a.exam_id === e.id).map((a) => ({ ...a, final_score: showScore ? a.final_score : null })),
     };
   });
@@ -95,7 +96,7 @@ route('GET', '/attempts/:id', 'student', async (ctx) => {
   const u = ctx.user!;
   const base = {
     attempt: { id: a.id, status: a.status, variant_code: a.variant_code, started_at: a.started_at, deadline_at: a.deadline_at, submitted_at: a.submitted_at, submit_type: a.submit_type, violation_count: a.violation_count, penalty_rate: a.penalty_rate, attempt_no: a.attempt_no },
-    exam: { id: a.exam_id, title: a.title, kind_label: KIND_LABEL[a.kind], duration_minutes: a.duration_minutes, proctoring_enabled: a.proctoring_enabled, total_points: a.total_points, lock_penalty: a.lock_penalty },
+    exam: { id: a.exam_id, title: a.title, kind_label: KIND_LABEL[a.kind], duration_minutes: a.duration_minutes, proctoring_enabled: a.proctoring_enabled, total_points: a.total_points, penalty_steps: stepsOf(a) },
     student: { full_name: u.full_name, class_name: u.class_name, seq_no: u.seq_no, username: u.username },
     server_now: new Date().toISOString(),
   };
@@ -220,9 +221,9 @@ route('POST', '/attempts/:id/violations', 'student', async (ctx) => {
       const [dup] = await tx`select 1 from exam_violations where attempt_id = ${a.id} and client_event_id = ${eid}`;
       if (dup) return null;
       const n = cur.violation_count + 1;
-      const rule = ruleFor(n, Number(a.lock_penalty));
+      const rule = ruleFor(n, stepsOf(a));
       const rate = cur.penalty_override ? Number(cur.penalty_rate) : rule.rate;
-      const lock = n >= 4;
+      const lock = rule.lock;
       await tx`insert into exam_violations(attempt_id, exam_id, user_id, client_event_id, signal, left_at, violation_no, action, penalty_rate, attempt_status)
         values (${a.id}, ${a.exam_id}, ${a.user_id}, ${eid}, ${String(ev.signal || 'visibility').slice(0, 30)}, ${at}, ${n}, ${rule.action}, ${rate}, ${lock ? 'locked' : 'in_progress'})`;
       await tx`update exam_attempts set violation_count = ${n}, penalty_rate = ${rate} where id = ${a.id}`;
@@ -238,7 +239,7 @@ route('POST', '/attempts/:id/violations', 'student', async (ctx) => {
   }
   const [cur] = await db()`select status, violation_count, penalty_rate, final_score from exam_attempts where id = ${a.id}`;
   if (cur.status !== 'in_progress') await recomputeFinal(a.id);
-  return { violation_count: cur.violation_count, penalty_rate: cur.penalty_rate, status: cur.status, message: lastMsg ?? ruleFor(cur.violation_count, Number(a.lock_penalty)).message };
+  return { violation_count: cur.violation_count, penalty_rate: cur.penalty_rate, status: cur.status, message: lastMsg ?? ruleFor(cur.violation_count, stepsOf(a)).message };
 });
 
 function clampTime(v: unknown, startedAt: Date) {

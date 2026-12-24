@@ -2,6 +2,7 @@
  * Lõi kỳ thi: kiểm tra ma trận, phát hành đề (chụp ảnh ngân hàng), sinh đề riêng cho từng học sinh,
  * chấm bài, xử lý hết giờ và tính điểm cuối cùng.
  */
+import { pct } from '../../src/lib/penalty.js';
 import { randomInt } from 'node:crypto';
 import { db, type Tx } from '../db.js';
 import { HttpError } from '../http.js';
@@ -337,13 +338,14 @@ export async function sweepExpired(examId?: string) {
   return rows.length;
 }
 
-export const VIOLATION_RULES = [
-  { n: 1, rate: 0, action: 'warning', message: 'Bạn đã rời khỏi trang thi lần thứ 1. Đây là cảnh báo, chưa trừ điểm. Nếu rời trang lần thứ 2, bài thi sẽ bị trừ 20% tổng số điểm.' },
-  { n: 2, rate: 0.2, action: 'penalty_20', message: 'Bạn đã rời khỏi trang thi lần thứ 2. Hệ thống sẽ trừ 20% tổng số điểm bài thi. Nếu rời trang lần thứ 3, bài thi sẽ bị trừ 50% tổng số điểm.' },
-  { n: 3, rate: 0.5, action: 'penalty_50', message: 'CẢNH BÁO NGHIÊM TRỌNG: Bạn đã rời khỏi trang thi lần thứ 3. Bài thi bị trừ 50% tổng số điểm. Nếu tiếp tục rời trang lần thứ 4, bài thi sẽ tự động kết thúc.' },
-];
-export function ruleFor(n: number, lockPenalty: number) {
-  if (n <= 0) return { rate: 0, action: 'none', message: '' };
-  if (n <= 3) return VIOLATION_RULES[n - 1];
-  return { n, rate: lockPenalty, action: 'auto_submit', message: 'Bài thi đã bị kết thúc vì vi phạm quy chế (rời khỏi trang thi lần thứ 4). Phần bài đã làm sẽ được chấm và giữ mức khấu trừ theo quy định.' };
+/** Quy định cho lần rời trang thứ n. `steps` là mức trừ từng lần của đề (xem stepsOf); lần cuối là lần khóa bài. */
+export function ruleFor(n: number, steps: number[]) {
+  const max = steps.length;
+  if (n <= 0) return { n, rate: 0, action: 'none', lock: false, message: '' };
+  if (n >= max) return { n, rate: steps[max - 1], action: 'auto_submit', lock: true, message: `Bài thi đã bị kết thúc vì vi phạm quy chế (rời khỏi trang thi lần thứ ${n}). Phần bài đã làm sẽ được chấm và giữ mức khấu trừ theo quy định.` };
+  const rate = steps[n - 1], next = steps[n];
+  const now = rate > 0 ? `Bài thi bị trừ ${pct(rate)} tổng số điểm.` : 'Đây là cảnh báo, chưa trừ điểm.';
+  const then = n + 1 >= max ? ` Nếu rời trang lần thứ ${max}, bài thi sẽ tự động kết thúc và bị khóa.`
+    : next > rate ? ` Nếu rời trang lần thứ ${n + 1}, bài thi sẽ bị trừ ${pct(next)} tổng số điểm.` : '';
+  return { n, rate, action: rate > 0 ? `penalty_${Math.round(rate * 100)}` : 'warning', lock: false, message: `Bạn đã rời khỏi trang thi lần thứ ${n}. ${now}${then}` };
 }
