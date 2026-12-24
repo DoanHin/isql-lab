@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'react';
 import { uid } from '../lib/alarm';
 import { CoverWatcher, PhoneWatcher } from './decide';
+import { FrameGrabber, type Frame } from './frame';
 import type { Box, WorkerReply } from './detector.worker';
 
 /**
@@ -33,10 +34,11 @@ const REPLY_TIMEOUT = 20_000;
 class CameraEngine {
   state: CamState = 'idle';
   stream: MediaStream | null = null;
-  score = 0; box: Box | null = null; ms = 0;
+  score = 0; box: Box | null = null; ms = 0; luma = 0;
   private onEvent: ((e: CamEvent) => void) | null = null;
   private listeners = new Set<() => void>();
   private video: HTMLVideoElement | null = null;
+  private grabber: FrameGrabber | null = null;
   private worker: Worker | null = null;
   private phone = new PhoneWatcher();
   private cover = new CoverWatcher();
@@ -79,6 +81,11 @@ class CameraEngine {
     stream.getVideoTracks()[0].addEventListener('ended', () => { if (run === this.run) { this.release(); this.fail('lost'); } });
     const v = document.createElement('video');
     v.muted = true; v.playsInline = true; v.srcObject = stream; this.video = v;
+    // Nằm trong trang (gần như trong suốt) để trình duyệt không ngừng giải mã hình.
+    v.setAttribute('aria-hidden', 'true');
+    v.style.cssText = 'position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:.01;pointer-events:none';
+    document.body.appendChild(v);
+    this.grabber = new FrameGrabber(v, stream.getVideoTracks()[0]);
     v.play().catch(() => {});
     this.set('loading');
     this.loadWorker(run);
@@ -94,7 +101,8 @@ class CameraEngine {
     this.closeEpisodes();
     this.worker?.terminate(); this.worker = null;
     this.stream?.getTracks().forEach((t) => t.stop()); this.stream = null;
-    if (this.video) { this.video.srcObject = null; this.video = null; }
+    if (this.video) { this.video.srcObject = null; this.video.remove(); this.video = null; }
+    this.grabber = null;
     this.phone = new PhoneWatcher(); this.cover = new CoverWatcher();
     this.score = 0; this.box = null;
   }
@@ -129,13 +137,13 @@ class CameraEngine {
   }
 
   private async tick(run: number) {
-    if (run !== this.run || !this.worker || !this.video) return;
-    const again = () => { if (run === this.run) this.timer = window.setTimeout(() => this.tick(run), MIN_GAP); };
-    if (this.video.readyState < 2 || !this.video.videoWidth) { this.video.play().catch(() => {}); again(); return; }
-    let bmp: ImageBitmap;
-    try { bmp = await createImageBitmap(this.video); } catch { again(); return; }
-    if (run !== this.run || !this.worker) { bmp.close(); return; }
-    this.worker.postMessage(bmp, [bmp]);
+    if (run !== this.run || !this.worker || !this.grabber) return;
+    let f: Frame | null = null;
+    try { f = await this.grabber.grab(); } catch { /* thử lại ở nhịp sau */ }
+    if (run !== this.run || !this.worker) return;
+    if (!f) { this.timer = window.setTimeout(() => this.tick(run), MIN_GAP); return; }
+    this.luma = f.luma;
+    this.worker.postMessage(f.image, [f.image.data.buffer]);
     this.guard = window.setTimeout(() => this.noDetect(run), REPLY_TIMEOUT);
   }
 
@@ -145,7 +153,7 @@ class CameraEngine {
     const p = this.phone.push(m.score, now);
     if (p === 'start') { this.phoneId = uid(); this.emit({ id: this.phoneId, kind: 'phone', at: now, confidence: m.score }); }
     if (p === 'end') this.emit({ id: this.phoneId, kind: 'phone', at: now, ended: true });
-    const c = this.cover.push(m.luma);
+    const c = this.cover.push(this.luma);
     if (c === 'start') { this.coverId = uid(); this.emit({ id: this.coverId, kind: 'covered', at: now }); }
     if (c === 'end') this.emit({ id: this.coverId, kind: 'covered', at: now, ended: true });
     this.state = this.cover.covered ? 'covered' : 'on';

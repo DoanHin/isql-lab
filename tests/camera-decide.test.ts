@@ -12,6 +12,6 @@ describe('Quy tắc phát hiện điện thoại', () => {
   });
   it('camera bị che kéo dài thì báo, một khung tối thì không', () => {
     const c = new CoverWatcher();
-    expect([5, 80, 5, 5, 5, 5, 80].map((l) => c.push(l)).filter(Boolean)).toEqual(['start', 'end']);
+    expect([5, 80, 5, 5, 5, 5, 5, 5, 80].map((l) => c.push(l)).filter(Boolean)).toEqual(['start', 'end']);
   });
 });

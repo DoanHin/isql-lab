@@ -5,7 +5,7 @@ const WINDOW = 4;                // xét 4 khung hình gần nhất…
 const NEED = 2;                  // …cần ít nhất 2 khung thấy điện thoại
 const END_AFTER = 6000;          // không thấy nữa trong 6 giây → kết thúc lần phát hiện
 export const DARK_LUMA = 14;     // độ sáng trung bình (0–255) coi như camera bị che
-const DARK_FRAMES = 4;
+const DARK_FRAMES = 6;             // khoảng 5 giây, đủ để camera tự chỉnh sáng lúc mới bật
 
 export class PhoneWatcher {
   private last: number[] = [];
