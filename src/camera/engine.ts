@@ -34,7 +34,7 @@ const REPLY_TIMEOUT = 20_000;
 class CameraEngine {
   state: CamState = 'idle';
   stream: MediaStream | null = null;
-  score = 0; box: Box | null = null; ms = 0; luma = 0;
+  score = 0; box: Box | null = null; ms = 0; luma = 0; both = false;
   private onEvent: ((e: CamEvent) => void) | null = null;
   private listeners = new Set<() => void>();
   private video: HTMLVideoElement | null = null;
@@ -149,7 +149,7 @@ class CameraEngine {
 
   private result(m: Extract<WorkerReply, { type: 'result' }>) {
     const now = Date.now();
-    this.score = m.score; this.box = m.box; this.ms = m.ms;
+    this.score = m.score; this.box = m.box; this.ms = m.ms; this.both = m.both;
     const p = this.phone.push(m.score, now);
     if (p === 'start') { this.phoneId = uid(); this.emit({ id: this.phoneId, kind: 'phone', at: now, confidence: m.score }); }
     if (p === 'end') this.emit({ id: this.phoneId, kind: 'phone', at: now, ended: true });
