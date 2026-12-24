@@ -305,6 +305,32 @@ run('iSQL Lab – kiểm thử quy trình', () => {
     expect(n).toBe(4);
   });
 
+  it('Mỗi đề tự chọn số lần vi phạm và điểm từng phần; đổi được tới khi có học sinh vào làm', async () => {
+    const e0 = (await admin.get(`/admin/exams/${examId}`)).data;
+    expect(e0.config.penalty_steps).toBeNull(); // đề tạo theo kiểu cũ không bị đổi
+    const mk = (penalty_steps: any) => ({ title: 'Đề khóa ở lần 2', open_at: new Date(Date.now() - 60_000).toISOString(), close_at: new Date(Date.now() + 3600_000).toISOString(), duration_minutes: 30, max_attempts: 1, total_points: 10, class_ids: [classId],
+      config: { matrix: { mcq: [{ topicIds: [], level: null, count: 4 }], tf: [{ topicIds: [], level: null, count: 2 }], sql: { slots: [] } }, mcq_points: 6, tf_points: 4, sql_points: 0, proctoring_enabled: true, penalty_steps } });
+    expect((await admin.post('/admin/exams', mk([0.5, 0.2]))).status).toBe(400);
+    const { id } = (await admin.post('/admin/exams', mk([0, 0.2, 0.5]))).data;
+    expect((await admin.post(`/admin/exams/${id}/release`)).status).toBe(200);
+    await admin.put(`/admin/exams/${id}`, mk([0.1, 0.3]));
+    expect((await admin.get(`/admin/exams/${id}`)).data.config.penalty_steps).toEqual([0.1, 0.3]);
+    const s = students[1];
+    expect((await s.get('/exams/available')).data.find((x: any) => x.id === id).penalty_steps).toEqual([0.1, 0.3]);
+    const at = (await s.post(`/exams/${id}/start`, { acceptRules: true })).data.attemptId;
+    const d = (await s.get(`/attempts/${at}`)).data;
+    expect(d.exam.penalty_steps).toEqual([0.1, 0.3]);
+    expect(d.questions.filter((q: any) => q.section === 'mcq').map((q: any) => Number(q.points))).toEqual([1.5, 1.5, 1.5, 1.5]);
+    await admin.put(`/admin/exams/${id}`, mk([0, 0, 1]));
+    expect((await admin.get(`/admin/exams/${id}`)).data.config.penalty_steps).toEqual([0.1, 0.3]);
+    const leave = (e: string) => s.post(`/attempts/${at}/violations`, { events: [{ id: e, kind: 'leave', at: new Date().toISOString() }] });
+    let r = await leave('p1'); expect(r.data.penalty_rate).toBe(0.1); expect(r.data.status).toBe('in_progress');
+    r = await leave('p2'); expect(r.data.penalty_rate).toBe(0.3); expect(r.data.status).toBe('locked');
+    const dup = (await admin.post(`/admin/exams/${id}/duplicate`)).data.id;
+    expect((await admin.get(`/admin/exams/${dup}`)).data.config.penalty_steps).toEqual([0.1, 0.3]);
+    await admin.req('DELETE', `/admin/exams/${dup}`); await admin.req('DELETE', `/admin/exams/${id}?force=1`);
+  });
+
   it('Công thức điểm: 8 điểm → 8 / 6,4 / 4', async () => {
     const id = attemptIds[1];
     await sql()`update exam_attempts set raw_score = 8, penalty_override = false where id = ${id}`;

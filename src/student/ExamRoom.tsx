@@ -10,6 +10,8 @@ import ResultView, { type RunResult } from '../components/ResultView';
 import SchemaDiagram from '../components/SchemaDiagram';
 import DataTables from '../components/DataTables';
 import { editorSchema, tableLabels } from '../lib/schema';
+import { createLeaveWatcher } from '../lib/leaveWatch';
+import { pct, stepsOf } from '../lib/penalty';
 import { initAudio, notify, startAlarm, stopAlarm, uid } from '../lib/alarm';
 
 type Ans = { choice?: string | null; statements?: Record<string, boolean | null>; sql?: string; flagged?: boolean };
@@ -138,9 +140,8 @@ export default function ExamRoom() {
   // ---------------- giám sát rời trang ----------------
   const proctor = !!(inProgress && data.exam.proctoring_enabled);
   const outboxKey = `isql:vio:${id}`;
-  const episode = useRef<{ id: string; at: string } | null>(null);
+  const pendingKey = `isql:hidden:${id}`;
   const reloading = useRef(false);
-  const blurTimer = useRef<number | null>(null);
 
   const flushViolations = useCallback(async () => {
     let box: any[] = [];
@@ -171,45 +172,45 @@ export default function ExamRoom() {
   useEffect(() => {
     if (!proctor) return;
     flushViolations().then(applyServer);
-    const leave = (signal: string) => {
-      if (episode.current || reloading.current || submittedRef.current) return;
-      episode.current = { id: uid(), at: new Date(Date.now() + offset).toISOString() };
-      pushEvent({ id: episode.current.id, kind: 'leave', signal, at: episode.current.at });
-      startAlarm();
-      notify('iSQL Lab – Cảnh báo phòng thi', 'Bạn đã rời khỏi trang thi! Hãy quay lại ngay. Lần rời trang này đã được ghi nhận.');
-      flushViolations().then(applyServer);
+    const iso = (t: number) => new Date(t + offset).toISOString();
+    const watcher = createLeaveWatcher({
+      touch: window.matchMedia('(pointer: coarse)').matches,
+      newId: uid,
+      savePending: (p) => { try { if (p) localStorage.setItem(pendingKey, JSON.stringify(p)); else localStorage.removeItem(pendingKey); } catch { /* bỏ qua */ } },
+      onLeave: (e) => {
+        pushEvent({ id: e.id, kind: 'leave', signal: 'visibility', at: iso(e.at) });
+        startAlarm();
+        notify('iSQL Lab – Cảnh báo phòng thi', 'Bạn đã rời khỏi trang thi! Hãy quay lại ngay. Lần rời trang này đã được ghi nhận.');
+        flushViolations().then(applyServer);
+      },
+      onReturn: async (e, at) => {
+        pushEvent({ id: e.id, kind: 'return', at: iso(at) });
+        const r = applyServer(await flushViolations());
+        const count = r?.violation_count ?? (data?.attempt?.violation_count || 0) + 1;
+        if (r && r.status && r.status !== 'in_progress') { stopAlarm(); return; }
+        setWarning({ count, rate: Number(r?.penalty_rate ?? 0), message: r?.message || 'Bạn đã rời khỏi trang thi. Lần rời trang đã được ghi nhận và sẽ đồng bộ lên máy chủ khi có mạng.' });
+      },
+    });
+    try { watcher.restore(JSON.parse(localStorage.getItem(pendingKey) || 'null')); } catch { /* bỏ qua */ }
+    const onVis = () => {
+      if (document.visibilityState === 'visible') watcher.visible();
+      else if (!reloading.current && !submittedRef.current) watcher.hidden();
     };
-    const back = async () => {
-      if (blurTimer.current) { clearTimeout(blurTimer.current); blurTimer.current = null; }
-      const ep = episode.current;
-      if (!ep) return;
-      episode.current = null;
-      pushEvent({ id: ep.id, kind: 'return', at: new Date(Date.now() + offset).toISOString() });
-      const r = applyServer(await flushViolations());
-      const count = r?.violation_count ?? (data?.attempt?.violation_count || 0) + 1;
-      if (r && r.status && r.status !== 'in_progress') { stopAlarm(); return; }
-      setWarning({ count, rate: Number(r?.penalty_rate ?? 0), message: r?.message || 'Bạn đã rời khỏi trang thi. Lần rời trang đã được ghi nhận và sẽ đồng bộ lên máy chủ khi có mạng.' });
-    };
-    const onVis = () => { if (document.visibilityState === 'hidden') leave('visibility'); else if (document.hasFocus()) back(); };
-    const onBlur = () => {
-      // blur chỉ là tín hiệu bổ sung: chỉ tính khi mất tiêu điểm kéo dài ≥ 3 giây (tránh hộp thoại hệ thống thoáng qua)
-      if (blurTimer.current) clearTimeout(blurTimer.current);
-      blurTimer.current = window.setTimeout(() => { if (!document.hasFocus()) leave('blur'); }, 3000);
-    };
-    const onFocus = () => { if (document.visibilityState === 'visible') back(); };
+    const onTouch = (e: TouchEvent) => { if (e.touches.length > 1) watcher.pinch(); };
     const onBeforeUnload = () => { reloading.current = true; };
     const onPageHide = () => { flushViolations(); };
     document.addEventListener('visibilitychange', onVis);
-    window.addEventListener('blur', onBlur);
-    window.addEventListener('focus', onFocus);
+    window.addEventListener('touchstart', onTouch, { passive: true, capture: true });
+    window.addEventListener('touchmove', onTouch, { passive: true, capture: true });
     window.addEventListener('beforeunload', onBeforeUnload);
     window.addEventListener('pagehide', onPageHide);
     const sync = setInterval(() => flushViolations().then(applyServer), 20_000);
     window.addEventListener('online', () => flushViolations().then(applyServer));
     return () => {
       document.removeEventListener('visibilitychange', onVis);
-      window.removeEventListener('blur', onBlur);
-      window.removeEventListener('focus', onFocus);
+      watcher.stop();
+      window.removeEventListener('touchstart', onTouch, { capture: true });
+      window.removeEventListener('touchmove', onTouch, { capture: true });
       window.removeEventListener('beforeunload', onBeforeUnload);
       window.removeEventListener('pagehide', onPageHide);
       clearInterval(sync);
@@ -245,7 +246,7 @@ export default function ExamRoom() {
           {locked ? <Lock className="mx-auto h-14 w-14 text-rose-500" /> : <CheckCircle2 className="mx-auto h-14 w-14 text-emerald-500" />}
           <div className="mt-3 text-xl font-bold">{locked ? 'Bài thi đã bị kết thúc do vi phạm quy chế' : 'Bạn đã nộp bài'}</div>
           <div className="mt-1 text-sm text-slate-500">{data.exam.title} · Mã đề {data.attempt.variant_code}</div>
-          {locked && <p className="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-800">Bạn đã rời khỏi trang thi lần thứ 4. Bài thi đã tự động nộp và bị khóa, bạn không thể tiếp tục làm bài. Phần bài đã làm vẫn được chấm và áp dụng mức khấu trừ theo quy định. Nếu có lý do chính đáng, hãy liên hệ giáo viên.</p>}
+          {locked && <p className="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-800">Bạn đã rời khỏi trang thi lần thứ {data.attempt.violation_count}. Bài thi đã tự động nộp và bị khóa, bạn không thể tiếp tục làm bài. Phần bài đã làm vẫn được chấm và áp dụng mức khấu trừ theo quy định. Nếu có lý do chính đáng, hãy liên hệ giáo viên.</p>}
           {data.score ? (
             <div className="mt-5 rounded-xl bg-brand-50 p-4">
               <div className="text-sm text-slate-600">Điểm cuối cùng</div>
@@ -267,6 +268,7 @@ export default function ExamRoom() {
   const a = answers[q.id] || {};
   const sections = (['mcq', 'tf', 'sql'] as const).filter((s) => qs.some((x) => x.section === s));
   const vc = data.attempt.violation_count;
+  const steps = stepsOf(data.exam);
 
   return (
     <div className="flex min-h-screen flex-col bg-slate-50">
@@ -278,14 +280,14 @@ export default function ExamRoom() {
             <div className="truncate text-xs text-slate-500"><span className="hidden sm:inline">{data.student.full_name} · Lớp {data.student.class_name ?? '—'} · </span>STT {data.student.seq_no ?? '—'} · Mã đề <b>{data.attempt.variant_code}</b></div>
           </div>
           <div className="hidden items-center gap-1 text-xs text-slate-500 md:flex">{!online || saveState === 'offline' ? <><WifiOff className="h-4 w-4 text-rose-500" /> Mất kết nối – đang lưu tạm, sẽ gửi lại</> : saveState === 'saving' ? <><Spinner /> Đang lưu...</> : saveState === 'pending' ? <><Save className="h-4 w-4 text-amber-500" /> Chưa lưu</> : <><Wifi className="h-4 w-4 text-emerald-500" /> Đã lưu {lastSaved ? lastSaved.toLocaleTimeString('vi-VN') : ''}</>}</div>
-          {data.exam.proctoring_enabled && <div className={clsx('hidden md:flex', clsx('items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold', vc === 0 ? 'bg-slate-100 text-slate-600' : vc === 1 ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-700'))}><ShieldAlert className="h-4 w-4" /> Vi phạm: {vc}/4</div>}
+          {data.exam.proctoring_enabled && <div className={clsx('hidden md:flex', clsx('items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold', vc === 0 ? 'bg-slate-100 text-slate-600' : vc === 1 ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-700'))}><ShieldAlert className="h-4 w-4" /> Vi phạm: {vc}/{steps.length}</div>}
           <div className={clsx('flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1 font-mono text-base font-bold sm:px-3 sm:py-1.5 sm:text-lg', low ? 'animate-pulse bg-rose-100 text-rose-700' : 'bg-brand-50 text-brand-700')}><Clock className="h-4 w-4 sm:h-5 sm:w-5" />{String(mm).padStart(2, '0')}:{String(ss).padStart(2, '0')}</div>
           <button className="btn-primary shrink-0 px-3 sm:px-4" onClick={() => { save(); setConfirmSubmit(true); }}><Send className="h-4 w-4" /> Nộp<span className="hidden sm:inline"> bài</span></button>
         </div>
         <div className="flex items-center justify-between gap-2 border-t border-slate-100 px-3 py-1 text-[11px] text-slate-500 md:hidden">
           <div className="flex min-w-0 items-center gap-1 truncate">{!online || saveState === 'offline' ? <><WifiOff className="h-4 w-4 text-rose-500" /> Mất kết nối – đang lưu tạm, sẽ gửi lại</> : saveState === 'saving' ? <><Spinner /> Đang lưu...</> : saveState === 'pending' ? <><Save className="h-4 w-4 text-amber-500" /> Chưa lưu</> : <><Wifi className="h-4 w-4 text-emerald-500" /> Đã lưu {lastSaved ? lastSaved.toLocaleTimeString('vi-VN') : ''}</>}</div>
           <span className="shrink-0">Đã làm {answeredCount}/{qs.length}</span>
-          {data.exam.proctoring_enabled && <div className={clsx('shrink-0', clsx('flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold', vc === 0 ? 'bg-slate-100 text-slate-600' : vc === 1 ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-700'))}><ShieldAlert className="h-4 w-4" /> Vi phạm: {vc}/4</div>}
+          {data.exam.proctoring_enabled && <div className={clsx('shrink-0', clsx('flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold', vc === 0 ? 'bg-slate-100 text-slate-600' : vc === 1 ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-700'))}><ShieldAlert className="h-4 w-4" /> Vi phạm: {vc}/{steps.length}</div>}
         </div>
         <div className="h-1 bg-slate-100"><div className="h-full bg-teal-500 transition-all" style={{ width: `${(answeredCount / qs.length) * 100}%` }} /></div>
       </header>
@@ -411,10 +413,10 @@ export default function ExamRoom() {
           <div className="space-y-3 text-sm">
             <p className="text-base font-medium">{warning.message}</p>
             <div className="grid grid-cols-2 gap-2">
-              <div className="rounded-lg bg-slate-100 p-3"><div className="text-xs text-slate-500">Số lần vi phạm</div><div className="text-2xl font-bold">{warning.count}/4</div></div>
+              <div className="rounded-lg bg-slate-100 p-3"><div className="text-xs text-slate-500">Số lần vi phạm</div><div className="text-2xl font-bold">{warning.count}/{steps.length}</div></div>
               <div className="rounded-lg bg-slate-100 p-3"><div className="text-xs text-slate-500">Mức trừ hiện tại</div><div className="text-2xl font-bold text-rose-600">{fmtNum(warning.rate * 100, 0)}%</div></div>
             </div>
-            <p className="text-slate-600">Quy định tiếp theo: {warning.count === 1 ? 'lần 2 trừ 20% tổng điểm.' : warning.count === 2 ? 'lần 3 trừ 50% tổng điểm.' : 'lần 4 bài thi sẽ tự động nộp và bị khóa.'}</p>
+            <p className="text-slate-600">Quy định tiếp theo: {warning.count + 1 >= steps.length ? `lần ${steps.length} bài thi sẽ tự động nộp và bị khóa.` : steps[warning.count] > 0 ? `lần ${warning.count + 1} trừ ${pct(steps[warning.count])} tổng điểm.` : `lần ${warning.count + 1} vẫn chỉ cảnh báo, lần ${steps.length} khóa bài.`}</p>
           </div>
         )}
       </Modal>

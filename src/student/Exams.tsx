@@ -10,17 +10,18 @@ import { askNotificationPermission, initAudio } from '../lib/alarm';
 
 const PHASE_TONE: Record<string, any> = { scheduled: 'amber', ongoing: 'emerald', ended: 'slate', published: 'violet' };
 const SUBMIT_LABEL: Record<string, string> = { manual: 'Tự nộp', timeout: 'Hết giờ', violation: 'Khóa do vi phạm', teacher: 'Giáo viên thu bài' };
+import { DEFAULT_STEPS, pct, stepsOf } from '../lib/penalty';
 
-export function ProctorRules({ lockPenalty = 0.5 }: { lockPenalty?: number }) {
+export function ProctorRules({ steps = DEFAULT_STEPS }: { steps?: number[] }) {
   return (
     <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
       <div className="mb-2 flex items-center gap-2 font-semibold"><ShieldAlert className="h-4 w-4" /> Quy chế giám sát phòng thi</div>
       <ul className="list-disc space-y-1 pl-5">
         <li>Hệ thống ghi nhận khi bạn rời khỏi trang thi (chuyển tab, thu nhỏ trình duyệt, chuyển sang ứng dụng khác). Mỗi lần rời trang liên tục được tính là <b>một lần vi phạm</b>.</li>
-        <li><b>Lần 1:</b> cảnh báo, chưa trừ điểm.</li>
-        <li><b>Lần 2:</b> trừ 20% tổng số điểm bài thi.</li>
-        <li><b>Lần 3:</b> trừ 50% tổng số điểm bài thi (cảnh báo nghiêm trọng).</li>
-        <li><b>Lần 4:</b> bài thi tự động nộp và bị khóa, không thể vào lại; phần đã làm vẫn được chấm và giữ mức trừ {fmtNum(lockPenalty * 100, 0)}%.</li>
+        <li>Phóng to, thu nhỏ trang bằng hai ngón tay hoặc mở bàn phím <b>không</b> bị tính là rời trang.</li>
+        {steps.map((r, i) => i === steps.length - 1
+          ? <li key={i}><b>Lần {i + 1}:</b> bài thi tự động nộp và bị khóa, không thể vào lại; phần đã làm vẫn được chấm{r > 0 ? ` và trừ ${pct(r)}` : ', không trừ điểm'}.</li>
+          : <li key={i}><b>Lần {i + 1}:</b> {r > 0 ? `trừ ${pct(r)} tổng số điểm bài thi.` : 'cảnh báo, chưa trừ điểm.'}</li>)}
         <li>Mức trừ không cộng dồn: Điểm cuối cùng = Điểm bài làm × (1 − tỷ lệ trừ).</li>
         <li>Tải lại trang hoặc mất mạng ngắn <b>không</b> tự động bị coi là vi phạm. Bài làm được lưu tự động trên máy chủ.</li>
       </ul>
@@ -98,7 +99,7 @@ export default function Exams() {
             <div className="rounded-lg bg-brand-50 p-3 text-brand-900">Thời gian làm bài <b>{starting.duration_minutes} phút</b>, tính từ lúc bấm "Vào phòng thi" (không vượt quá giờ đóng đề). Đề được tạo riêng cho bạn và không thay đổi khi tải lại trang.</div>
             {starting.need_code && <Field label="Mã truy cập"><input className="input" autoFocus value={code} onChange={(e) => setCode(e.target.value)} placeholder="Nhập mã giáo viên cung cấp" /></Field>}
             {starting.proctoring_enabled && <>
-              <ProctorRules />
+              <ProctorRules steps={stepsOf(starting)} />
               <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={accept} onChange={(e) => setAccept(e.target.checked)} /> <span>Tôi đã đọc và đồng ý tuân thủ quy chế giám sát. Tôi cho phép trình duyệt phát âm thanh và hiển thị thông báo cảnh báo.</span></label>
             </>}
           </div>

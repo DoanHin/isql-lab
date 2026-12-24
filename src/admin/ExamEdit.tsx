@@ -6,6 +6,7 @@ import { del, get, post, put, fmtNum } from '../api';
 import { useApi } from '../ui/useApi';
 import { Badge, ErrorBox, Field, PageHeader, PageLoading, Spinner } from '../ui/kit';
 import { useToast } from '../ui/toast';
+import { DEFAULT_STEPS, MAX_STEPS, pct, resizeSteps, setStep, stepsOf } from '../lib/penalty';
 import { KIND_LABEL, PHASE_TONE } from './ExamList';
 
 interface Row { topicIds: number[]; level: string | null; count: number }
@@ -15,11 +16,12 @@ const fromLocal = (s: string) => (s ? new Date(s).toISOString() : null);
 const EMPTY = () => ({
   title: '', description: '', kind: 'regular', class_ids: [] as number[], class_times: {} as Record<number, { open_at: string; close_at: string }>, open_at: '', close_at: '', duration_minutes: 45, access_code: '', max_attempts: 1, total_points: 10,
   config: { matrix: { mcq: [] as Row[], tf: [] as Row[], sql: { slots: [] as string[] } }, mcq_points: 2, tf_points: 3, sql_points: 5, tf_scoring: 'ladder', sql_scoring: 'proportional',
-    shuffle_questions: true, shuffle_options: true, proctoring_enabled: true, lock_penalty: 0.5, show_score_after_submit: false, show_answers_after_publish: true, allowed_database_set_ids: [] as number[] },
+    shuffle_questions: true, shuffle_options: true, proctoring_enabled: true, penalty_steps: DEFAULT_STEPS, show_score_after_submit: false, show_answers_after_publish: true, allowed_database_set_ids: [] as number[] },
 });
 
-// Điểm từng phần cố định theo quy định của giáo viên; điểm mỗi câu = điểm phần ÷ số câu.
-export const FIXED_POINTS = { mcq_points: 2, tf_points: 3, sql_points: 5, total: 10 };
+// Giáo viên tự đặt điểm từng phần, tổng luôn là 10; điểm mỗi câu = điểm phần ÷ số câu.
+const TOTAL_POINTS = 10;
+type PointKey = 'mcq_points' | 'tf_points' | 'sql_points';
 const LV = ['NB', 'TH', 'VD'] as const;
 const LV_SHORT: Record<string, string> = { NB: 'Biết', TH: 'Hiểu', VD: 'Vận dụng' };
 const isGridRow = (r: Row) => r.topicIds.length === 1;
@@ -38,8 +40,8 @@ function NumCell({ value, max, disabled, onChange, compact }: { value: number; m
   );
 }
 
-function MatrixGrid({ mcq, tf, onChange, topics, disabled, nM, nT }: {
-  mcq: Row[]; tf: Row[]; onChange: (p: { mcq?: Row[]; tf?: Row[] }) => void; topics: any[]; disabled: boolean; nM: number; nT: number;
+function MatrixGrid({ mcq, tf, onChange, topics, disabled, nM, nT, pts }: {
+  mcq: Row[]; tf: Row[]; onChange: (p: { mcq?: Row[]; tf?: Row[] }) => void; topics: any[]; disabled: boolean; nM: number; nT: number; pts: Record<PointKey, number>;
 }) {
   const [lv, setLv] = useState(() => [...mcq, ...tf].some((r) => isGridRow(r) && r.level));
   const legacy = { mcq: mcq.filter((r) => !isGridRow(r)), tf: tf.filter((r) => !isGridRow(r)) };
@@ -98,8 +100,8 @@ function MatrixGrid({ mcq, tf, onChange, topics, disabled, nM, nT }: {
             {lv && <tr><td className="px-3 py-1.5 text-right font-normal text-slate-500">Theo mức độ</td>{(['mcq', 'tf'] as const).flatMap((k) => LV.map((l, i) => <td key={k + l} className={clsx('py-1.5 text-center', i === 0 && 'border-l')}>{colSum(k, l)}</td>))}</tr>}
             <tr>
               <td className="px-3 py-2 text-right">Tổng</td>
-              <td colSpan={levels.length} className="border-l px-2 py-2 text-center text-brand-700">{nM} câu · {fmtNum(FIXED_POINTS.mcq_points)} điểm · {perQ(FIXED_POINTS.mcq_points, nM)} đ/câu</td>
-              <td colSpan={levels.length} className="border-l px-2 py-2 text-center text-teal-700">{nT} câu · {fmtNum(FIXED_POINTS.tf_points)} điểm · {perQ(FIXED_POINTS.tf_points, nT)} đ/câu</td>
+              <td colSpan={levels.length} className="border-l px-2 py-2 text-center text-brand-700">{nM} câu · {fmtNum(pts.mcq_points)} điểm · {perQ(pts.mcq_points, nM)} đ/câu</td>
+              <td colSpan={levels.length} className="border-l px-2 py-2 text-center text-teal-700">{nT} câu · {fmtNum(pts.tf_points)} điểm · {perQ(pts.tf_points, nT)} đ/câu</td>
             </tr>
           </tfoot>
         </table>
@@ -114,12 +116,16 @@ function MatrixGrid({ mcq, tf, onChange, topics, disabled, nM, nT }: {
   );
 }
 
-function SectionTile({ n, title, pts, count, tone }: { n: string; title: string; pts: number; count: number; tone: string }) {
+function SectionTile({ n, title, pts, count, tone, onPts }: { n: string; title: string; pts: number; count: number; tone: string; onPts?: (v: number) => void }) {
   return (
     <div className={clsx('rounded-xl border p-3', tone)}>
       <div className="text-xs font-medium opacity-70">Phần {n}</div>
       <div className="font-semibold">{title}</div>
-      <div className="mt-1 flex items-baseline gap-1"><span className="text-2xl font-bold">{fmtNum(pts)}</span><span className="text-sm">điểm</span></div>
+      <div className="mt-1 flex items-baseline gap-1">{onPts
+        ? <input type="number" min={0} max={TOTAL_POINTS} step={0.25} aria-label={`Điểm phần ${title}`} value={pts} onFocus={(e) => e.target.select()}
+            onChange={(e) => onPts(Math.max(0, Math.min(TOTAL_POINTS, Math.round((Number(e.target.value) || 0) * 100) / 100)))}
+            className="w-24 rounded-md border border-slate-300 bg-white px-2 py-0.5 text-2xl font-bold outline-none focus:ring-2 focus:ring-brand-200" />
+        : <span className="text-2xl font-bold">{fmtNum(pts)}</span>}<span className="text-sm">điểm</span></div>
       <div className="text-xs opacity-80">{count ? `${count} câu · mỗi câu ${perQ(pts, count)} điểm` : 'Chưa có câu nào'}</div>
     </div>
   );
@@ -160,6 +166,22 @@ function ClassTimes({ f, setF, classes, onOpenNow }: { f: any; setF: (x: any) =>
   );
 }
 
+const RATES = [0, 0.1, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.75, 0.8, 1];
+/** Chọn số lần rời trang thì khóa bài và mức trừ ở từng lần. */
+function PenaltySteps({ steps, locked, onChange }: { steps: number[]; locked: boolean; onChange: (s: number[]) => void }) {
+  return (
+    <div className="ml-6 space-y-1.5 rounded-lg border bg-slate-50 p-3">
+      <label className="flex items-center justify-between gap-2">Khóa bài khi rời trang đến lần thứ
+        <select className="input w-20 py-1" disabled={locked} value={steps.length} onChange={(e) => onChange(resizeSteps(steps, Number(e.target.value)))}>{Array.from({ length: MAX_STEPS }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}</select></label>
+      {steps.map((r, i) => (
+        <label key={i} className="flex items-center justify-between gap-2 text-slate-600">Lần {i + 1}{i === steps.length - 1 ? ' (tự nộp và khóa bài)' : ''}
+          <select className="input w-36 py-1" disabled={locked} value={r} onChange={(e) => onChange(setStep(steps, i, Number(e.target.value)))}>
+            {[...new Set([...RATES, r])].sort((x, y) => x - y).map((v) => <option key={v} value={v}>{v === 0 ? (i === steps.length - 1 ? 'Không trừ' : 'Chỉ cảnh báo') : `Trừ ${pct(v)}`}</option>)}</select></label>))}
+      <div className="text-xs text-slate-500">{locked ? 'Đã có học sinh vào làm nên không đổi được mức xử lí của đề này.' : 'Mức trừ không cộng dồn. Đổi được cho đến khi có học sinh đầu tiên vào làm.'}</div>
+    </div>
+  );
+}
+
 export default function ExamEdit() {
   const { id } = useParams();
   const isNew = id === 'new';
@@ -180,7 +202,7 @@ export default function ExamEdit() {
       const e = await get(`/admin/exams/${id}`);
       setExam(e);
       setF({ title: e.title, description: e.description || '', kind: e.kind, class_ids: e.class_ids, class_times: Object.fromEntries(Object.entries<any>(e.class_times || {}).map(([k, t]) => [k, { open_at: toLocal(t.open_at), close_at: toLocal(t.close_at) }])), open_at: toLocal(e.open_at), close_at: toLocal(e.close_at), duration_minutes: e.duration_minutes, access_code: e.access_code || '', max_attempts: e.max_attempts, total_points: Number(e.total_points),
-        config: { ...e.config, mcq_points: Number(e.config.mcq_points), tf_points: Number(e.config.tf_points), sql_points: Number(e.config.sql_points), lock_penalty: Number(e.config.lock_penalty), matrix: { mcq: e.config.matrix?.mcq || [], tf: e.config.matrix?.tf || [], sql: { slots: e.config.matrix?.sql?.slots || [] } }, allowed_database_set_ids: e.config.allowed_database_set_ids || [] } });
+        config: { ...e.config, mcq_points: Number(e.config.mcq_points), tf_points: Number(e.config.tf_points), sql_points: Number(e.config.sql_points), penalty_steps: stepsOf(e.config), matrix: { mcq: e.config.matrix?.mcq || [], tf: e.config.matrix?.tf || [], sql: { slots: e.config.matrix?.sql?.slots || [] } }, allowed_database_set_ids: e.config.allowed_database_set_ids || [] } });
     } catch (e: any) { setErr(e.message); }
   };
   useEffect(() => { load(); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -188,7 +210,7 @@ export default function ExamEdit() {
   const body = (ff = f) => {
     const f = ff;
     const draft = !exam || exam.status === 'draft';
-    const pts = draft ? { total_points: FIXED_POINTS.total, config: { ...f.config, mcq_points: FIXED_POINTS.mcq_points, tf_points: FIXED_POINTS.tf_points, sql_points: FIXED_POINTS.sql_points } } : {};
+    const pts = draft ? { total_points: TOTAL_POINTS } : {};
     const class_times = Object.fromEntries(Object.entries<any>(f.class_times || {}).filter(([k, t]) => f.class_ids.includes(Number(k)) && (t.open_at || t.close_at)).map(([k, t]) => [k, { open_at: fromLocal(t.open_at), close_at: fromLocal(t.close_at) }]));
     return { ...f, ...pts, class_times, open_at: fromLocal(f.open_at), close_at: fromLocal(f.close_at) };
   };
@@ -208,14 +230,16 @@ export default function ExamEdit() {
   const setC = (p: any) => setF({ ...f, config: { ...c, ...p } });
   const setM = (p: any) => setC({ matrix: { ...c.matrix, ...p } });
   const nM = c.matrix.mcq.reduce((s: number, r: Row) => s + (r.count || 0), 0), nT = c.matrix.tf.reduce((s: number, r: Row) => s + (r.count || 0), 0), nS = c.matrix.sql.slots.length;
-  const P = released ? { mcq_points: Number(c.mcq_points), tf_points: Number(c.tf_points), sql_points: Number(c.sql_points), total: Number(f.total_points) } : FIXED_POINTS;
+  const P = { mcq_points: Number(c.mcq_points), tf_points: Number(c.tf_points), sql_points: Number(c.sql_points), total: released ? Number(f.total_points) : TOTAL_POINTS };
+  const sumPts = Math.round((P.mcq_points + P.tf_points + P.sql_points) * 100) / 100;
+  const setPts = (k: PointKey) => (released ? undefined : (v: number) => setC({ [k]: v }));
   const slotLabels: Record<string, string> = meta.data?.slotLabels || {};
 
   const save = async (next?: any) => {
     setBusy('save');
     try {
       if (isNew) { const r = await post('/admin/exams', body(next)); toast('Đã tạo đề (bản nháp).', 'success'); nav(`/admin/exams/${r.id}`, { replace: true }); }
-      else { const r = await put(`/admin/exams/${id}`, body(next)); toast(r.limited ? 'Đã lưu. Đề đã phát hành nên chỉ cập nhật thông tin chung, lớp, thời gian và tùy chọn hiển thị.' : 'Đã lưu đề.', 'success'); load(); }
+      else { const r = await put(`/admin/exams/${id}`, body(next)); toast(r.limited ? 'Đã lưu. Đề đã phát hành nên chỉ cập nhật thông tin chung, lớp, thời gian, tùy chọn hiển thị và mức xử lí vi phạm (nếu chưa có học sinh vào làm).' : 'Đã lưu đề.', 'success'); load(); }
     } catch (e: any) { toast(e.message, 'error'); } finally { setBusy(''); }
   };
   const action = async (name: string, path: string, payload: any = {}, confirmText?: string) => {
@@ -281,17 +305,18 @@ export default function ExamEdit() {
           <div className="card space-y-5 p-5">
             <div>
               <div className="text-lg font-semibold">Ma trận đề</div>
-              <div className="text-sm text-slate-500">Thang điểm cố định {fmtNum(P.total)} điểm. Thầy/cô chỉ cần chọn số câu, điểm mỗi câu được chia đều tự động.</div>
+              <div className="text-sm text-slate-500">Thầy/cô đặt điểm cho từng phần sao cho tổng là {fmtNum(P.total)} điểm. Điểm mỗi câu được chia đều tự động.</div>
             </div>
             <div className="grid gap-3 sm:grid-cols-3">
-              <SectionTile n="I" title="Trắc nghiệm" pts={P.mcq_points} count={nM} tone="border-brand-200 bg-brand-50/60 text-brand-800" />
-              <SectionTile n="II" title="Đúng/Sai" pts={P.tf_points} count={nT} tone="border-teal-200 bg-teal-50/60 text-teal-800" />
-              <SectionTile n="III" title="Thực hành SQL" pts={P.sql_points} count={nS} tone="border-amber-200 bg-amber-50/60 text-amber-800" />
+              <SectionTile n="I" title="Trắc nghiệm" pts={P.mcq_points} count={nM} onPts={setPts('mcq_points')} tone="border-brand-200 bg-brand-50/60 text-brand-800" />
+              <SectionTile n="II" title="Đúng/Sai" pts={P.tf_points} count={nT} onPts={setPts('tf_points')} tone="border-teal-200 bg-teal-50/60 text-teal-800" />
+              <SectionTile n="III" title="Thực hành SQL" pts={P.sql_points} count={nS} onPts={setPts('sql_points')} tone="border-amber-200 bg-amber-50/60 text-amber-800" />
             </div>
+            {!released && sumPts !== P.total && <div className="rounded-lg bg-rose-50 p-2 text-sm text-rose-800">Tổng ba phần đang là <b>{fmtNum(sumPts)} điểm</b>, {sumPts < P.total ? `còn thiếu ${fmtNum(P.total - sumPts)}` : `thừa ${fmtNum(sumPts - P.total)}`} điểm. Cần đủ {fmtNum(P.total)} điểm mới phát hành được.</div>}
 
             <section className="space-y-2">
               <div className="font-semibold">Phần I và II · Chọn câu theo bài</div>
-              <MatrixGrid mcq={c.matrix.mcq} tf={c.matrix.tf} onChange={setM} topics={meta.data.topics} disabled={released} nM={nM} nT={nT} />
+              <MatrixGrid mcq={c.matrix.mcq} tf={c.matrix.tf} onChange={setM} topics={meta.data.topics} disabled={released} nM={nM} nT={nT} pts={P} />
             </section>
 
             <section className="space-y-3">
@@ -335,7 +360,7 @@ export default function ExamEdit() {
             <label className="flex items-center gap-2"><input type="checkbox" disabled={released} checked={c.shuffle_questions} onChange={(e) => setC({ shuffle_questions: e.target.checked })} /> Xáo trộn thứ tự câu hỏi</label>
             <label className="flex items-center gap-2"><input type="checkbox" disabled={released} checked={c.shuffle_options} onChange={(e) => setC({ shuffle_options: e.target.checked })} /> Xáo trộn phương án trắc nghiệm</label>
             <label className="flex items-center gap-2"><input type="checkbox" checked={c.proctoring_enabled} onChange={(e) => setC({ proctoring_enabled: e.target.checked })} /> Bật giám sát rời trang</label>
-            {c.proctoring_enabled && <div className="ml-6 flex items-center gap-2">Mức trừ khi bị khóa (lần 4): <select className="input w-24 py-1" disabled={released} value={c.lock_penalty} onChange={(e) => setC({ lock_penalty: Number(e.target.value) })}>{[0.5, 0.6, 0.75, 1].map((v) => <option key={v} value={v}>{v * 100}%</option>)}</select></div>}
+            {c.proctoring_enabled && <PenaltySteps steps={c.penalty_steps} locked={released && exam.attempt_count > 0} onChange={(penalty_steps) => setC({ penalty_steps })} />}
             <label className="flex items-center gap-2"><input type="checkbox" checked={c.show_score_after_submit} onChange={(e) => setC({ show_score_after_submit: e.target.checked })} /> Cho học sinh xem điểm ngay sau khi nộp</label>
             <label className="flex items-center gap-2"><input type="checkbox" checked={c.show_answers_after_publish} onChange={(e) => setC({ show_answers_after_publish: e.target.checked })} /> Hiện đáp án chi tiết khi công bố kết quả</label>
           </div>
