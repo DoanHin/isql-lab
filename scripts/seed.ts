@@ -10,8 +10,9 @@ import { TOPICS } from '../content/questions/topics.js';
 import { LESSONS, lessonOf } from '../content/questions/lessons.js';
 import { ALL_MCQ, ALL_TF } from '../content/questions/index.js';
 import { ALL_DATABASES } from '../content/databases/index.js';
-import { buildDatasets, diagram, schemaSql } from '../content/lib/dbdef.js';
-import { verifyReference, type Skill } from '../server/sql/grader.js';
+import { buildDatasets, diagram, schemaSql, type DbDef, type TaskDef } from '../content/lib/dbdef.js';
+import { verifyReference, type Dataset, type Skill } from '../server/sql/grader.js';
+import { loadSetSnapshot } from '../server/sql/sets.js';
 import { shutdownSandbox } from '../server/sql/sandbox.js';
 
 const sql = db();
@@ -60,9 +61,35 @@ console.log(`  thêm mới ${added} câu`);
 
 console.log('→ Bộ CSDL thực hành và câu hỏi SQL');
 const sqlTopic = topicId.get('B14')!;
+async function insertTask(tx: any, setId: number, t: TaskDef, code: string, sortOrder: number, schema: string, datasets: Dataset[]) {
+  const orderMatters = t.skill === 'order_by' || !!t.orderKeys;
+  const rep = await verifyReference({ skill: t.skill as Skill, schema, referenceSql: t.sql, orderMatters, orderKeys: t.orderKeys }, datasets);
+  await tx`insert into sql_tasks(code, database_set_id, topic_id, skill, level, title, prompt, reference_sql, order_matters, order_keys, sort_order, status, verified, verified_at, verify_report)
+    values (${code}, ${setId}, ${sqlTopic}, ${t.skill}, ${t.level || 'TH'}, ${t.title || TASK_TITLE[t.skill]}, ${t.prompt}, ${t.sql},
+      ${orderMatters}, ${t.orderKeys ? tx.json(t.orderKeys as any) : null}, ${sortOrder}, ${rep.ok ? 'active' : 'draft'}, ${rep.ok}, ${rep.ok ? new Date() : null}, ${tx.json(rep as any)})`;
+  return rep.ok;
+}
+
+/** Bộ CSDL đã có: chỉ thêm các câu bổ sung còn thiếu, kiểm chứng trên cấu trúc và dữ liệu đang dùng thật. Câu giáo viên đã xóa thì không thêm lại. */
+async function addMissingTasks(setId: number, d: DbDef) {
+  const extra = d.tasks.filter((t) => t.code);
+  const codes = extra.map((t) => t.code!);
+  const skip = new Set((await sql`select code from sql_tasks where code = any(${codes})
+    union select target from activity_logs where action = 'sqltask.delete' and target = any(${codes})`).map((r) => r.code));
+  const missing = extra.filter((t) => !skip.has(t.code!));
+  if (!missing.length) { console.log(`  ✓ ${d.name} (đã có)`); return; }
+  const { schema, datasets } = await loadSetSnapshot(setId);
+  const [{ m }] = await sql`select coalesce(max(sort_order), 0)::int as m from sql_tasks where database_set_id = ${setId}`;
+  let ok = 0;
+  await sql.begin(async (tx) => {
+    for (const [i, t] of missing.entries()) if (await insertTask(tx, setId, t, t.code!, m + i + 1, schema, datasets)) ok++;
+  });
+  console.log(`  + ${d.name}: thêm ${missing.length} câu bổ sung, ${ok} câu đã kiểm chứng`);
+}
+
 for (const d of ALL_DATABASES) {
   const [exists] = await sql`select id from database_sets where code = ${d.code}`;
-  if (exists) { console.log(`  ✓ ${d.name} (đã có)`); continue; }
+  if (exists) { await addMissingTasks(exists.id, d); continue; }
   const schema = schemaSql(d);
   const datasets = buildDatasets(d, 3);
   await sql.begin(async (tx) => {
@@ -73,12 +100,7 @@ for (const d of ALL_DATABASES) {
     }
     let ok = 0;
     for (const [i, t] of d.tasks.entries()) {
-      const orderMatters = t.skill === 'order_by' || !!t.orderKeys;
-      const rep = await verifyReference({ skill: t.skill as Skill, schema, referenceSql: t.sql, orderMatters, orderKeys: t.orderKeys }, datasets);
-      if (rep.ok) ok++;
-      await tx`insert into sql_tasks(code, database_set_id, topic_id, skill, level, title, prompt, reference_sql, order_matters, order_keys, sort_order, status, verified, verified_at, verify_report)
-        values (${`SQL-${d.code}-${String(i + 1).padStart(2, '0')}`}, ${set.id}, ${sqlTopic}, ${t.skill}, ${t.level || 'TH'}, ${t.title || TASK_TITLE[t.skill]}, ${t.prompt}, ${t.sql},
-          ${orderMatters}, ${t.orderKeys ? tx.json(t.orderKeys as any) : null}, ${i + 1}, ${rep.ok ? 'active' : 'draft'}, ${rep.ok}, ${rep.ok ? new Date() : null}, ${tx.json(rep as any)})`;
+      if (await insertTask(tx, set.id, t, t.code ?? `SQL-${d.code}-${String(i + 1).padStart(2, '0')}`, i + 1, schema, datasets)) ok++;
     }
     console.log(`  + ${d.name}: ${ok}/${d.tasks.length} câu đã kiểm chứng`);
   });

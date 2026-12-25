@@ -38,7 +38,7 @@ jobs:
           if [ -z "$DATABASE_URL" ]; then echo "::error::Chưa khai báo secret DATABASE_URL"; exit 1; fi
       - name: Tạo bảng (migration)
         run: npm run db:migrate
-      - name: Nạp nội dung (câu hỏi, 20 CSDL, 300 bài SQL)
+      - name: Nạp nội dung (câu hỏi, 20 CSDL, 420 bài SQL)
         run: npm run db:seed
       - name: Tạo/đặt lại tài khoản quản trị
         if: ${{ inputs.setup_admin }}
