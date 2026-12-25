@@ -20,6 +20,7 @@ export interface TaskDef {
   prompt: string;
   sql: string;
   orderKeys?: [number, 'asc' | 'desc'][];
+  code?: string;          // mã câu của đợt bổ sung; bỏ trống thì mã theo số thứ tự (01–15)
 }
 export interface DbDef {
   code: string;
