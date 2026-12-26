@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import clsx from 'clsx';
 import { Camera, CameraOff } from 'lucide-react';
 import { Modal, Spinner } from '../ui/kit';
@@ -7,7 +7,7 @@ import { isFailed, isRunning, type useCamera } from './engine';
 type Cam = ReturnType<typeof useCamera>;
 
 export const CAM_LABEL: Record<string, string> = {
-  idle: 'Chưa bật', asking: 'Đang chờ cho phép', loading: 'Đang khởi động', on: 'Đang bật', covered: 'Đang bị che', nodetect: 'Bật, không nhận diện được',
+  idle: 'Chưa bật', asking: 'Đang chờ cho phép', loading: 'Đang khởi động', on: 'Đang bật', covered: 'Hình tối đen', nodetect: 'Bật, không nhận diện được',
   denied: 'Bị từ chối quyền', missing: 'Không có camera', lost: 'Camera bị ngắt', mobile: 'Thi bằng điện thoại',
 };
 const FAIL_TEXT: Record<string, string> = {
@@ -20,11 +20,11 @@ const FAIL_TEXT: Record<string, string> = {
 export function CameraPreview({ cam, showBox = false, className }: { cam: Cam; showBox?: boolean; className?: string }) {
   const ref = useRef<HTMLVideoElement>(null);
   useEffect(() => { if (ref.current && ref.current.srcObject !== cam.stream) { ref.current.srcObject = cam.stream; ref.current.play().catch(() => {}); } }, [cam.stream]);
-  const b = showBox ? cam.box : null;
+  const b = showBox && cam.score >= cam.limit ? cam.box : null; // có khung nghĩa là đã báo
   return (
     <div className={clsx('relative overflow-hidden rounded-lg bg-slate-900', className)} style={{ transform: 'scaleX(-1)' }}>
       <video ref={ref} muted playsInline autoPlay className="block w-full" />
-      {b && <div className={clsx('absolute rounded border-4', cam.phoneActive ? 'border-rose-500' : 'border-amber-400')} style={{ left: `${b.x * 100}%`, top: `${b.y * 100}%`, width: `${b.w * 100}%`, height: `${b.h * 100}%` }} />}
+      {b && <div className={clsx('absolute rounded border-4', cam.phoneLevel === 'sure' ? 'border-rose-500' : 'border-amber-400')} style={{ left: `${b.x * 100}%`, top: `${b.y * 100}%`, width: `${b.w * 100}%`, height: `${b.h * 100}%` }} />}
     </div>
   );
 }
@@ -35,7 +35,7 @@ export function CameraRules() {
       <div className="mb-2 flex items-center gap-2 font-semibold"><Camera className="h-4 w-4" /> Bài thi này yêu cầu bật camera</div>
       <ul className="list-disc space-y-1 pl-5">
         <li>Ngồi sao cho camera thấy rõ khuôn mặt và hai tay. Giữ camera bật và không che trong suốt giờ thi.</li>
-        <li>Khi camera thấy điện thoại, hệ thống <b>báo ngay cho giáo viên</b>.</li>
+        <li>Khi camera thấy điện thoại, hoặc bạn cúi mặt, quay đi quá lâu, hệ thống <b>báo ngay cho giáo viên</b>.</li>
         <li>Hình ảnh chỉ được phân tích ngay trên máy của bạn. Hệ thống <b>không ghi, không lưu và không gửi hình</b> đi đâu.</li>
       </ul>
     </div>
@@ -48,7 +48,8 @@ export function CameraSetup({ cam }: { cam: Cam }) {
     <div className="space-y-2 text-sm">
       {run ? <>
         <CameraPreview cam={cam} className="mx-auto max-w-[260px]" />
-        <div className="text-center font-medium text-emerald-700">Camera đã bật. Bạn có thể vào làm bài.</div>
+        {cam.state === 'covered' ? <div className="text-center font-medium text-rose-700">Hình đang tối đen. Hãy mở nắp che camera hoặc bật thêm đèn.</div>
+          : <div className="text-center font-medium text-emerald-700">Camera đã bật. Nếu thấy rõ mặt mình trong khung hình, bạn có thể vào làm bài.</div>}
       </> : isFailed(cam.state) ? <>
         <div className="rounded-lg bg-rose-50 p-3 text-rose-800"><b>Chưa bật được camera.</b> {FAIL_TEXT[cam.state]}</div>
         <button type="button" className="btn-primary w-full" onClick={() => cam.start()}><Camera className="h-4 w-4" /> Thử lại</button>
@@ -71,13 +72,27 @@ export function CameraGate({ cam, onSkip }: { cam: Cam; onSkip: () => void }) {
   );
 }
 
+/** Nhãn trạng thái; bấm vào để tự xem hình và biết cách khắc phục. */
 export function CameraPill({ cam }: { cam: Cam }) {
-  const bad = isFailed(cam.state) || cam.state === 'covered' || cam.state === 'idle';
-  const text = cam.state === 'covered' ? 'Camera đang bị che' : cam.state === 'asking' ? 'Đang chờ camera' : bad ? 'Bật lại camera' : 'Camera bật';
+  const [open, setOpen] = useState(false);
+  const failed = isFailed(cam.state);
+  const bad = failed || cam.state === 'covered' || cam.state === 'idle';
+  const text = cam.state === 'covered' ? 'Camera đang tối đen' : cam.state === 'asking' ? 'Đang chờ camera' : bad ? 'Bật lại camera' : 'Camera bật';
+  const show = open && isRunning(cam.state);
   return (
-    <button type="button" title={CAM_LABEL[cam.state]} disabled={!isFailed(cam.state)} onClick={() => cam.start()}
-      className={clsx('flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold', bad ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-800')}>
-      {bad ? <CameraOff className="h-4 w-4" /> : <Camera className="h-4 w-4" />}<span className="hidden sm:inline">{text}</span>
-    </button>
+    <div className="relative shrink-0">
+      <button type="button" title={CAM_LABEL[cam.state]} aria-expanded={show} onClick={() => (failed ? cam.start() : setOpen(!open))}
+        className={clsx('flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold', bad ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-800')}>
+        {bad ? <CameraOff className="h-4 w-4" /> : <Camera className="h-4 w-4" />}<span className="hidden sm:inline">{text}</span>
+      </button>
+      {show && (
+        <div className="absolute right-0 top-full z-40 mt-2 w-72 space-y-2 rounded-xl border bg-white p-3 text-left text-sm shadow-xl">
+          <CameraPreview cam={cam} />
+          {cam.state === 'covered' ? <div className="text-rose-800"><b>Hình từ camera đang tối đen.</b> Hãy mở nắp che camera, bấm phím bật camera trên bàn phím (nếu máy có), đóng ứng dụng khác đang dùng camera hoặc bật thêm đèn, rồi bấm Bật lại.</div>
+            : <div className="text-slate-600">Hãy ngồi sao cho camera thấy rõ khuôn mặt và hai tay.</div>}
+          <div className="flex gap-2"><button type="button" className="btn-outline btn-sm flex-1" onClick={() => { cam.stop(); cam.start(); }}>Bật lại</button><button type="button" className="btn-ghost btn-sm" onClick={() => setOpen(false)}>Đóng</button></div>
+        </div>
+      )}
+    </div>
   );
 }

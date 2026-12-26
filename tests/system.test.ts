@@ -554,6 +554,19 @@ run('iSQL Lab – kiểm thử quy trình', () => {
     expect(a).toMatchObject({ violation_count: 0, penalty_rate: 0, status: 'in_progress' });
     await admin.post('/admin/camera/alerts/seen', { ids: [al.alerts[0].id] });
     expect((await admin.get('/admin/camera/alerts')).data.alerts.length).toBe(0);
+    // mức "nghi": không tính vào số lần, đã xem rồi mà chuyển thành chắc chắn thì hiện lại, không bị hạ mức ngược
+    const phone = (detail?: string) => send({ state: 'on', events: [{ id: 'p2', kind: 'phone', at: Date.now(), confidence: detail ? 0.22 : 0.7, detail }] });
+    const alerts = async () => (await admin.get('/admin/camera/alerts')).data.alerts;
+    await phone('suspect');
+    const [sus] = await alerts(); expect(sus.detail).toBe('suspect');
+    expect((await admin.get(E)).data.students.find((x: any) => x.user_id === att.user_id).phone_count).toBe(1);
+    await admin.post('/admin/camera/alerts/seen', { ids: [sus.id] });
+    await send({ state: 'on', events: [{ id: 'h1', kind: 'phone', at: Date.now(), detail: 'headdown' }] });
+    const [hd] = await alerts(); expect(hd.detail).toBe('headdown'); await admin.post('/admin/camera/alerts/seen', { ids: [hd.id] });
+    await phone(); await phone('suspect');
+    expect((await alerts())[0]).toMatchObject({ id: sus.id, detail: null });
+    expect((await admin.get(E)).data.students.find((x: any) => x.user_id === att.user_id).phone_count).toBe(2);
+    await admin.post('/admin/camera/alerts/seen', { ids: [sus.id] });
     // phân quyền
     const b = new Client(); await b.post('/auth/login', { username: 'gio_b', password: 'matkhau123' });
     expect((await b.post(`/attempts/${att.id}/camera`, { state: 'on' })).status).toBe(404);
