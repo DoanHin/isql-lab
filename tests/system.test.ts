@@ -438,7 +438,7 @@ run('iSQL Lab – kiểm thử quy trình', () => {
     expect(a.data).toHaveProperty('correctChoice');
     expect((await s.post(`/practice/sessions/${p.data.sessionId}/answer`, { questionId: p.data.questions[0].id, choice: 'A' })).status).toBe(400);
     const set = (await s.get('/practice/sql/sets/1')).data;
-    expect(set.tasks.length).toBe(15);
+    expect(set.tasks.length).toBe(21); // 15 câu gốc + 6 câu bổ sung WHERE/INNER JOIN
     expect(JSON.stringify(set)).not.toContain('reference_sql');
     const task = set.tasks[0];
     expect((await s.get(`/practice/sql/tasks/${task.id}/solution`)).status).toBe(403);

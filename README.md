@@ -11,7 +11,7 @@
 | Nhóm | Nội dung |
 |---|---|
 | Tài khoản | Đăng kí (STT, lớp do học sinh tự gõ – ví dụ `11a1` được chuẩn hóa thành `11A1`, lớp chưa có sẽ tự tạo –, họ tên, tên đăng nhập, mật khẩu ≥ 8 kí tự) → chờ giáo viên duyệt. Một tài khoản quản trị duy nhất cấu hình ở máy chủ. Mật khẩu băm bcrypt, phiên đăng nhập JWT trong cookie `httpOnly`. |
-| Luyện tập | Trắc nghiệm 4 lựa chọn, đúng/sai 4 ý: học sinh chọn chủ đề/bài (Bài 1–15 SGK Kết nối tri thức), mỗi lần bấm *Bắt đầu* máy chủ rút ngẫu nhiên **20 câu** trắc nghiệm hoặc **5 câu** đúng/sai (giáo viên đổi số câu, bật/tắt từng loại ở *Cài đặt → Luyện tập lí thuyết*). Thực hành SQL trên 20 bộ CSDL × 15 bài **chỉ mở khi giáo viên cho phép** từng bộ ở *Quản lí CSDL* (mặc định khóa). Lưu lịch sử. |
+| Luyện tập | Trắc nghiệm 4 lựa chọn, đúng/sai 4 ý: học sinh chọn chủ đề/bài (Bài 1–15 SGK Kết nối tri thức), mỗi lần bấm *Bắt đầu* máy chủ rút ngẫu nhiên **20 câu** trắc nghiệm hoặc **5 câu** đúng/sai (giáo viên đổi số câu, bật/tắt từng loại ở *Cài đặt → Luyện tập lí thuyết*). Thực hành SQL trên 20 bộ CSDL × 21 bài **chỉ mở khi giáo viên cho phép** từng bộ ở *Quản lí CSDL* (mặc định khóa). Lưu lịch sử. |
 | Giao diện học sinh | Chỉ gồm Trang chủ, Luyện tập, Kiểm tra, Kết quả học tập, Tài khoản (không có mục Kho CSDL riêng; sơ đồ và dữ liệu bảng hiện ngay trong màn hình làm bài SQL). Có thanh điều hướng dưới cùng cho điện thoại. |
 | Đề kiểm tra | Ma trận theo chủ đề/mức độ/số câu cho phần trắc nghiệm, đúng/sai; các “vị trí kĩ năng” cho phần SQL (SELECT, WHERE, WHERE kết hợp, ORDER BY, INNER JOIN, INSERT, UPDATE/DELETE…). Kiểm tra khả năng tạo đề trước khi phát hành, báo rõ thiếu câu. Phát hành = chụp lại (snapshot) câu hỏi, đáp án, bộ dữ liệu. Mỗi học sinh nhận một mã đề riêng, tương đương ma trận, sinh và “đóng băng” trên máy chủ khi bắt đầu; tải lại trang không đổi đề. |
 | Phòng thi | Đồng hồ theo giờ máy chủ, bảng điều hướng (đã làm / chưa làm / đánh dấu), lưu tự động mỗi 15 giây và khi chuyển câu, lưu tạm khi mất mạng rồi gửi lại, tự nộp khi hết giờ, không sửa sau khi nộp. Phần SQL hiển thị song song dữ liệu các bảng và sơ đồ quan hệ, chạy thử trên dữ liệu công khai (không trả về đúng/sai). |
@@ -25,7 +25,7 @@
 |---|---|---|
 | Trắc nghiệm 4 lựa chọn | **635** (12 chủ đề CSDL × 40 câu + 7 chủ đề Tin học 11 khác × 20 câu + hướng nghiệp 15 câu) | 600 |
 | Đúng/sai 4 ý | **135** (12 chủ đề CSDL × 8 câu + 39 câu cho 8 chủ đề còn lại) | 300 |
-| Bài tập SQL | **300** (20 bộ CSDL × 15 bài, đều đã kiểm chứng) | 300 |
+| Bài tập SQL | **420** (20 bộ CSDL × 21 bài, trong đó mỗi bộ có 7 bài WHERE và 6 bài INNER JOIN, đều đã kiểm chứng) | 300 |
 | Bộ CSDL thực hành | **20** (mỗi bộ 3–5 bảng, 5–15 bản ghi/bảng, 1 bộ dữ liệu công khai + 3 bộ ẩn) | 20 |
 
 Chủ đề theo mục lục SGK Tin học 11 (Kết nối tri thức), danh sách trong `content/questions/lessons.ts`: Chủ đề 1 (Bài 1–5), Chủ đề 2 (Bài 6–8), Chủ đề 3 (Bài 9) và Chủ đề 4 – Giới thiệu các hệ CSDL (Bài 10–15). Câu hỏi cũ được xếp lại vào đúng bài bằng migration `0004_bai_hoc_sgk.sql`. 15 câu “Nghề quản trị CSDL” không thuộc Bài 1–15 nên đang ẩn.
@@ -65,7 +65,7 @@ Yêu cầu: Node.js ≥ 20, PostgreSQL (cài trên máy hoặc dùng luôn Supab
 npm install
 cp .env.example .env        # rồi sửa các giá trị trong .env
 npm run db:migrate          # tạo bảng trong CSDL quản lí
-npm run db:seed             # nạp chủ đề, câu hỏi (lớp do học sinh tự nhập khi đăng kí), 20 bộ CSDL + 300 bài SQL (đã kiểm chứng)
+npm run db:seed             # nạp chủ đề, câu hỏi (lớp do học sinh tự nhập khi đăng kí), 20 bộ CSDL + 420 bài SQL (đã kiểm chứng)
 npm run setup:admin         # tạo/cập nhật tài khoản quản trị duy nhất (đọc ADMIN_USERNAME, ADMIN_INITIAL_PASSWORD)
 npm run dev                 # API: http://localhost:3001 · Giao diện: http://localhost:5173
 ```
@@ -136,7 +136,8 @@ git push -u origin main
 
 - `content/questions/mcqN.ts`, `tfN.ts`: các đợt câu hỏi. Thêm đợt mới **vào cuối** `MCQ_BATCHES`/`TF_BATCHES` trong `content/questions/index.ts` để giữ nguyên mã câu cũ, rồi chạy `npm run validate:content` và `npm run db:seed`.
 - `content/databases/part1–4.ts`: 20 bộ CSDL (cấu trúc, dữ liệu, 15 bài có đáp án). Bộ dữ liệu ẩn sinh tự động, cố định theo mã bộ CSDL.
-- `npm run validate:content`: kiểm tra mọi câu hỏi (đủ 4 phương án, không trùng, có giải thích…) và chạy đáp án của 300 bài SQL trên mọi bộ dữ liệu.
+- `content/databases/bo-sung-where-join.ts`: 6 bài bổ sung cho mỗi bộ (3 WHERE, 3 INNER JOIN). Thêm bài mới **vào cuối** danh sách của bộ rồi chạy `npm run validate:content` và `npm run db:seed`; bộ CSDL đã có trên hệ thống cũng nhận được bài mới.
+- `npm run validate:content`: kiểm tra mọi câu hỏi (đủ 4 phương án, không trùng, có giải thích…) và chạy đáp án của 420 bài SQL trên mọi bộ dữ liệu.
 - Giáo viên có thể nhập câu hỏi qua giao diện (Excel theo tệp mẫu, hoặc JSON) và thêm bộ CSDL bằng tệp `.sql` (chỉ CREATE TABLE + INSERT INTO). Câu SQL mới chỉ được dùng sau khi **kiểm chứng đáp án** thành công; chưa kiểm chứng sẽ ở trạng thái bản nháp và không vào đề chính thức.
 
 ---
@@ -152,7 +153,7 @@ npm run typecheck
 
 `tests/system.test.ts` kiểm thử tích hợp các luồng: đăng kí → chờ duyệt → duyệt → đăng nhập; chặn API quản trị với học sinh; luyện tập trắc nghiệm, đúng/sai, SQL; chấm SQL đúng/sai/hard-code theo dữ liệu mẫu bị phát hiện ở bộ ẩn; chặn câu lệnh nguy hiểm; tạo đề, kiểm tra thiếu câu, phát hành, sinh đề riêng, tải lại không đổi đề, lưu tự động, hết giờ tự nộp, nộp hai lần, vi phạm 1–4 (0% / 20% / 50% / khóa bài), điều chỉnh điểm có lịch sử, công bố kết quả, xuất Excel; công thức điểm cuối.
 
-Kết quả lần chạy gần nhất trong môi trường phát triển: **18/18 bài kiểm thử đạt**; `validate:content`: 0 lỗi (30 cảnh báo “bộ ẩn cho kết quả giống bộ công khai” ở một số bài SELECT đơn giản – không ảnh hưởng tính đúng). Ngoài ra đã chạy tự động trên trình duyệt (Chrome không giao diện): đăng kí, duyệt, luyện tập, tạo và phát hành đề qua giao diện, vào thi có giám sát, mô phỏng rời trang lần 1–2, tải lại trang (giữ nguyên mã đề và số vi phạm), nộp bài, giáo viên xem chi tiết bài.
+Kết quả lần chạy gần nhất trong môi trường phát triển: **18/18 bài kiểm thử đạt**; `validate:content`: 0 lỗi (41 cảnh báo “bộ ẩn cho kết quả giống bộ công khai” ở một số bài SELECT đơn giản – không ảnh hưởng tính đúng). Ngoài ra đã chạy tự động trên trình duyệt (Chrome không giao diện): đăng kí, duyệt, luyện tập, tạo và phát hành đề qua giao diện, vào thi có giám sát, mô phỏng rời trang lần 1–2, tải lại trang (giữ nguyên mã đề và số vi phạm), nộp bài, giáo viên xem chi tiết bài.
 
 **Chưa kiểm chứng trong môi trường phát triển:** triển khai thật trên Vercel + Supabase (cần tài khoản của nhà trường). Hãy chạy thử theo mục 7 và một bài kiểm tra thử nghiệm trước khi dùng cho bài kiểm tra chính thức.
 

@@ -6,13 +6,15 @@ import { shutdownSandbox } from '../server/sql/sandbox.js';
 import { ALL_MCQ, ALL_TF } from '../content/questions/index.js';
 import { TOPICS } from '../content/questions/topics.js';
 
-const REQUIRED: Record<string, number> = { select: 3, where: 2, where_combo: 2, order_by: 2, join: 3, insert: 1, update: 1, delete: 1 };
+const REQUIRED: Record<string, number> = { select: 3, where: 4, where_combo: 3, order_by: 2, join: 6, insert: 1, update: 1, delete: 1 };
 let bad = 0, warn = 0, total = 0;
 const codes = new Set<string>();
 for (const d of ALL_DATABASES) {
   if (codes.has(d.code)) { console.log('Trùng mã CSDL', d.code); bad++; }
   codes.add(d.code);
   const counts: Record<string, number> = {};
+  const answers = new Set(d.tasks.map((t) => t.sql));
+  if (answers.size !== d.tasks.length) { console.log(`[${d.code}] có câu trùng đáp án`); bad++; }
   for (const t of d.tasks) counts[t.skill] = (counts[t.skill] || 0) + 1;
   for (const [k, v] of Object.entries(REQUIRED)) if ((counts[k] || 0) !== v) { console.log(`[${d.code}] cần ${v} câu ${k}, có ${counts[k] || 0}`); bad++; }
   for (const t of d.tables) {
