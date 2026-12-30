@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Plus, Upload, Download, FileSpreadsheet, Pencil, Copy, Trash2, Search, Eye, EyeOff } from 'lucide-react';
+import { Plus, Upload, Download, FileSpreadsheet, Pencil, Copy, Trash2, Search, Eye, EyeOff, Layers } from 'lucide-react';
 import { del, download, fileToBase64, fileToText, get, post, put, LEVEL_LABEL, fmtNum } from '../api';
 import { useApi } from '../ui/useApi';
 import { Badge, Empty, ErrorBox, Field, Modal, PageHeader, PageLoading, Spinner, Tabs } from '../ui/kit';
@@ -16,10 +16,11 @@ export default function Questions() {
   const [topicId, setTopicId] = useState('');
   const [level, setLevel] = useState('');
   const [status, setStatus] = useState('');
+  const [versions, setVersions] = useState(false);
   const [q, setQ] = useState(''); const [qq, setQq] = useState('');
   const [page, setPage] = useState(1);
-  useEffect(() => setPage(1), [type, topicId, level, status, qq]);
-  const list = useApi<any>(`/admin/questions?type=${type}&topicId=${topicId}&level=${level}&status=${status}&q=${encodeURIComponent(qq)}&page=${page}&size=30`);
+  useEffect(() => setPage(1), [type, topicId, level, status, versions, qq]);
+  const list = useApi<any>(`/admin/questions?type=${type}&topicId=${topicId}&level=${level}&status=${status}&versions=${versions ? 1 : ''}&q=${encodeURIComponent(qq)}&page=${page}&size=30`);
   const [edit, setEdit] = useState<any>(null);
   const [busy, setBusy] = useState(false);
   const [sel, setSel] = useState<Set<string>>(new Set());
@@ -35,7 +36,8 @@ export default function Questions() {
     } catch (e: any) { toast(e.message, 'error'); } finally { setBusy(false); }
   };
   const dup = async (id: string) => { try { const r = await post(`/admin/questions/${id}/duplicate`); toast(`Đã nhân bản thành ${r.code} (bản nháp).`, 'success'); list.reload(); } catch (e: any) { toast(e.message, 'error'); } };
-  const remove = async (r: any) => { if (!window.confirm(`Xóa câu ${r.code}? Các đề đã phát hành vẫn giữ bản sao câu hỏi.`)) return; try { await del(`/admin/questions/${r.id}`); list.reload(); } catch (e: any) { toast(e.message, 'error'); } };
+  const variant = async (id: string) => { try { const r = await post(`/admin/questions/${id}/variant`); toast(`Đã tạo ${r.code} (bản nháp). Hãy sửa ý hỏi và đáp án rồi chuyển sang Đang dùng.`, 'success'); list.reload(); open(r.id); } catch (e: any) { toast(e.message, 'error'); } };
+  const remove = async (r: any) => { if (!window.confirm(`Xóa câu ${r.code}${r.variants ? ` cùng ${r.variants} phiên bản khác của câu này` : ''}? Các đề đã phát hành vẫn giữ bản sao câu hỏi.`)) return; try { await del(`/admin/questions/${r.id}`); list.reload(); } catch (e: any) { toast(e.message, 'error'); } };
   const bulk = async (st: string) => { if (!sel.size) return toast('Chưa chọn câu hỏi.', 'error'); try { const r = await post('/admin/questions/status', { ids: [...sel], status: st }); toast(`Đã cập nhật ${r.updated} câu.`, 'success'); setSel(new Set()); list.reload(); } catch (e: any) { toast(e.message, 'error'); } };
   const rows = list.data?.rows || [];
   const pages = list.data ? Math.max(1, Math.ceil(list.data.total / list.data.size)) : 1;
@@ -56,6 +58,7 @@ export default function Questions() {
         <select className="input w-64" value={topicId} onChange={(e) => setTopicId(e.target.value)}><option value="">Mọi chủ đề</option>{topics.data?.map((t) => <option key={t.id} value={t.id}>{t.code} – {t.name}</option>)}</select>
         <select className="input w-36" value={level} onChange={(e) => setLevel(e.target.value)}><option value="">Mọi mức độ</option>{Object.entries(LEVEL_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
         <select className="input w-36" value={status} onChange={(e) => setStatus(e.target.value)}><option value="">Mọi trạng thái</option>{Object.entries(STATUS).map(([k, [v]]) => <option key={k} value={k}>{v}</option>)}</select>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={versions} onChange={(e) => setVersions(e.target.checked)} /> Chỉ phiên bản khác (V2, V3…)</label>
         <div className="ml-auto flex gap-2"><span className="self-center text-sm text-slate-500">Đã chọn {sel.size}</span><button className="btn-outline btn-sm" onClick={() => bulk('active')}><Eye className="h-4 w-4" /> Bật</button><button className="btn-outline btn-sm" onClick={() => bulk('inactive')}><EyeOff className="h-4 w-4" /> Tắt</button></div>
       </div>
       {list.loading && !list.data ? <PageLoading /> : list.error ? <ErrorBox error={list.error} onRetry={list.reload} /> : !rows.length ? <Empty text="Không có câu hỏi phù hợp." /> : (
@@ -64,11 +67,11 @@ export default function Questions() {
           <tbody>{rows.map((r: any) => (
             <tr key={r.id}>
               <td><input type="checkbox" checked={sel.has(r.id)} onChange={() => setSel((x) => { const n = new Set(x); n.has(r.id) ? n.delete(r.id) : n.add(r.id); return n; })} /></td>
-              <td className="whitespace-nowrap font-mono text-xs">{r.code}</td><td><Badge tone={r.type === 'mcq' ? 'brand' : 'teal'}>{r.type === 'mcq' ? 'TN' : 'Đ/S'}</Badge></td>
+              <td className="whitespace-nowrap font-mono text-xs">{r.code}{r.variants > 0 && <div className="font-sans text-slate-500">+{r.variants} phiên bản</div>}</td><td><Badge tone={r.type === 'mcq' ? 'brand' : 'teal'}>{r.type === 'mcq' ? 'TN' : 'Đ/S'}</Badge></td>
               <td className="max-w-md"><div className="line-clamp-2">{r.content}</div></td><td className="text-xs">{r.topic_name}</td><td>{LEVEL_LABEL[r.level]}</td>
               <td><Badge tone={STATUS[r.status][1]}>{STATUS[r.status][0]}</Badge></td>
               <td className="whitespace-nowrap text-xs">LT: {r.p_total ? fmtNum((r.p_correct / r.p_total) * 100, 0) + '%' : '—'} <span className="text-slate-400">({r.p_total})</span><br />KT: {r.e_total ? fmtNum((r.e_correct / r.e_total) * 100, 0) + '%' : '—'} <span className="text-slate-400">({r.e_total})</span></td>
-              <td className="whitespace-nowrap"><button className="btn-ghost btn-sm" onClick={() => open(r.id)}><Pencil className="h-4 w-4" /></button><button className="btn-ghost btn-sm" onClick={() => dup(r.id)}><Copy className="h-4 w-4" /></button><button className="btn-ghost btn-sm text-rose-600" onClick={() => remove(r)}><Trash2 className="h-4 w-4" /></button></td>
+              <td className="whitespace-nowrap"><button className="btn-ghost btn-sm" onClick={() => open(r.id)}><Pencil className="h-4 w-4" /></button><button className="btn-ghost btn-sm" title="Tạo phiên bản khác của câu này" onClick={() => variant(r.id)}><Layers className="h-4 w-4" /></button><button className="btn-ghost btn-sm" title="Nhân bản thành câu mới" onClick={() => dup(r.id)}><Copy className="h-4 w-4" /></button><button className="btn-ghost btn-sm text-rose-600" onClick={() => remove(r)}><Trash2 className="h-4 w-4" /></button></td>
             </tr>
           ))}</tbody></table>
           <div className="flex items-center justify-between border-t px-4 py-2 text-sm"><span>Trang {page}/{pages}</span><div className="flex gap-1"><button className="btn-outline btn-sm" disabled={page <= 1} onClick={() => setPage(page - 1)}>Trước</button><button className="btn-outline btn-sm" disabled={page >= pages} onClick={() => setPage(page + 1)}>Sau</button></div></div>
