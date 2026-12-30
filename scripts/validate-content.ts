@@ -3,7 +3,7 @@ import { ALL_DATABASES } from '../content/databases/index.js';
 import { buildDatasets, schemaSql } from '../content/lib/dbdef.js';
 import { verifyReference, type Skill } from '../server/sql/grader.js';
 import { shutdownSandbox } from '../server/sql/sandbox.js';
-import { ALL_MCQ, ALL_TF } from '../content/questions/index.js';
+import { ALL_MCQ, ALL_TF, ALL_VARIANTS } from '../content/questions/index.js';
 import { TOPICS } from '../content/questions/topics.js';
 
 const REQUIRED: Record<string, number> = { select: 3, where: 4, where_combo: 3, order_by: 2, join: 6, insert: 1, update: 1, delete: 1 };
@@ -34,7 +34,10 @@ for (const d of ALL_DATABASES) {
 const topicCodes = new Set(TOPICS.map((t) => t.code));
 const stems = new Map<string, string>();
 let qBad = 0;
-for (const { code, q } of ALL_MCQ()) {
+const variants = ALL_VARIANTS();
+const allMcq = [...ALL_MCQ(), ...variants.flatMap((v) => (v.type === 'mcq' ? [v] : []))];
+const allTf = [...ALL_TF(), ...variants.flatMap((v) => (v.type === 'tf' ? [v] : []))];
+for (const { code, q } of allMcq) {
   const [topic, level, stem, opts, ans, expl] = q;
   const err = (m: string) => { qBad++; console.log(`✗ [${code}] ${m}`); };
   if (!topicCodes.has(topic)) err('chủ đề không tồn tại');
@@ -47,7 +50,7 @@ for (const { code, q } of ALL_MCQ()) {
   const key = stem.toLowerCase().replace(/\s+/g, ' ').trim();
   if (stems.has(key)) err(`trùng nội dung với ${stems.get(key)}`); else stems.set(key, code);
 }
-for (const { code, q } of ALL_TF()) {
+for (const { code, q } of allTf) {
   const [topic, level, ctx, sts] = q;
   const err = (m: string) => { qBad++; console.log(`✗ [${code}] ${m}`); };
   if (!topicCodes.has(topic)) err('chủ đề không tồn tại');
@@ -55,8 +58,15 @@ for (const { code, q } of ALL_TF()) {
   if (ctx.trim().length < 8) err('ngữ cảnh quá ngắn');
   if (sts.length !== 4 || sts.some((x) => !x[0].trim() || typeof x[1] !== 'boolean')) err('cần đủ 4 nhận định có đáp án Đúng/Sai');
 }
+// Phiên bản phải có đáp án khác câu gốc, nếu không học sinh vẫn chuyền đáp án được.
+const rootMcq = new Map(ALL_MCQ().map((x) => [x.code, x.q])), rootTf = new Map(ALL_TF().map((x) => [x.code, x.q]));
+const norm = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
+for (const v of variants) {
+  if (v.type === 'mcq') { const g = rootMcq.get(v.parent)!; if (norm(g[3][g[4]]) === norm(v.q[3][v.q[4]])) { qBad++; console.log(`✗ [${v.code}] đáp án đúng trùng câu gốc`); } }
+  else { const g = new Set(rootTf.get(v.parent)![3].map((s) => norm(s[0]))); if (v.q[3].some((s) => g.has(norm(s[0])))) { qBad++; console.log(`✗ [${v.code}] có nhận định trùng câu gốc`); } }
+}
 const mcqCount = ALL_MCQ().length, tfCount = ALL_TF().length;
-console.log(`Ngân hàng: ${mcqCount} câu trắc nghiệm, ${tfCount} câu đúng/sai, lỗi: ${qBad}`);
+console.log(`Ngân hàng: ${mcqCount} câu trắc nghiệm, ${tfCount} câu đúng/sai, ${variants.length} phiên bản khác, lỗi: ${qBad}`);
 bad += qBad;
 console.log(`\n${ALL_DATABASES.length} CSDL, ${total} câu SQL, lỗi: ${bad}, cảnh báo: ${warn}`);
 await shutdownSandbox();

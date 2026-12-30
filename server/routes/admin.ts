@@ -32,10 +32,10 @@ route('GET', '/admin/dashboard', 'admin', async () => {
     (select count(*)::int from users where role = 'student' and status = 'pending') as pending,
     (select count(*)::int from users where role = 'student' and status = 'approved') as approved,
     (select count(*)::int from users where role = 'student' and status = 'locked') as locked,
-    (select count(*)::int from questions where type = 'mcq') as mcq,
-    (select count(*)::int from questions where type = 'mcq' and status = 'active') as mcq_active,
-    (select count(*)::int from questions where type = 'tf') as tf,
-    (select count(*)::int from questions where type = 'tf' and status = 'active') as tf_active,
+    (select count(*)::int from questions q where to_jsonb(q)->>'variant_of' is null and type = 'mcq') as mcq,
+    (select count(*)::int from questions q where to_jsonb(q)->>'variant_of' is null and type = 'mcq' and status = 'active') as mcq_active,
+    (select count(*)::int from questions q where to_jsonb(q)->>'variant_of' is null and type = 'tf') as tf,
+    (select count(*)::int from questions q where to_jsonb(q)->>'variant_of' is null and type = 'tf' and status = 'active') as tf_active,
     (select count(*)::int from sql_tasks) as sql,
     (select count(*)::int from sql_tasks where status = 'active' and verified) as sql_active,
     (select count(*)::int from database_sets) as sets,
@@ -48,7 +48,7 @@ route('GET', '/admin/dashboard', 'admin', async () => {
   const recent = await db()`select l.created_at, l.action, l.target, l.actor_role, coalesce(p.full_name, u.username) as who
     from activity_logs l left join users u on u.id = l.user_id left join student_profiles p on p.user_id = l.user_id order by l.created_at desc limit 12`;
   const byTopic = await db()`select t.name, count(q.id) filter (where q.type = 'mcq')::int as mcq, count(q.id) filter (where q.type = 'tf')::int as tf
-    from topics t left join questions q on q.topic_id = t.id group by t.id order by t.sort_order`;
+    from topics t left join questions q on q.topic_id = t.id and to_jsonb(q)->>'variant_of' is null group by t.id order by t.sort_order`;
   return { counts: c, distribution: buckets, recent, byTopic };
 });
 

@@ -86,24 +86,42 @@ function allocateSlots(slots: SlotSkill[], tasks: PoolItem[], usage: Map<string,
 }
 
 // ---------- nạp ngân hàng hiện tại (trước khi phát hành) ----------
+/**
+ * Mỗi câu gốc và các phiên bản của nó chỉ góp MỘT câu vào đề: phiên bản chưa ra ở đề nào, hoặc ra lâu nhất.
+ * Nhờ vậy lớp thi sau không gặp lại đúng câu mà lớp thi trước vừa làm. Khi ngang nhau thì ưu tiên phiên bản
+ * hơn câu gốc, vì câu gốc còn xuất hiện trong phần luyện tập.
+ */
+export function pickVersions<T extends { source_id: string; family: string; code: string; topic_id: number | null; level: string | null }>(items: T[], lastUsed: Map<string, number>) {
+  const groups = new Map<string, T[]>();
+  for (const it of items) { const k = `${it.family}|${it.topic_id}|${it.level}`; groups.set(k, [...(groups.get(k) || []), it]); }
+  return [...groups.values()].map((g) => {
+    const [best] = g.sort((a, b) => (lastUsed.get(a.source_id) ?? 0) - (lastUsed.get(b.source_id) ?? 0) || Number(a.source_id === a.family) - Number(b.source_id === b.family) || a.code.localeCompare(b.code));
+    return { ...best, versions: g.length };
+  });
+}
+
 async function currentBank(sqlx: Tx | ReturnType<typeof db>, types: ('mcq' | 'tf')[]) {
   if (!types.length) return [] as PoolItem[];
-  const qs = await sqlx`select q.id, q.code, q.type, q.topic_id, t.name as topic_name, q.level, q.difficulty, q.content, q.explanation, q.version
+  const qs = await sqlx`select q.id, q.code, q.type, q.topic_id, t.name as topic_name, q.level, q.difficulty, q.content, q.explanation, q.version, to_jsonb(q)->>'variant_of' as variant_of
     from questions q join topics t on t.id = q.topic_id where q.status = 'active' and t.is_active and q.type = any(${types})`;
   const ids = qs.map((q) => q.id);
   const opts = ids.length ? await sqlx`select question_id, label, content, is_correct from question_options where question_id = any(${ids}) order by label` : [];
   const sts = ids.length ? await sqlx`select question_id, label, content, is_true, explanation from true_false_statements where question_id = any(${ids}) order by label` : [];
   const by = <T extends { question_id: string }>(arr: T[]) => { const m = new Map<string, T[]>(); for (const a of arr) { if (!m.has(a.question_id)) m.set(a.question_id, []); m.get(a.question_id)!.push(a); } return m; };
   const om = by(opts as any), sm = by(sts as any);
-  return qs.filter((q) => (q.type === 'mcq' ? (om.get(q.id)?.length === 4 && om.get(q.id)!.filter((o: any) => o.is_correct).length === 1) : sm.get(q.id)?.length === 4))
+  const used = ids.length ? await sqlx`select pi.source_id, max(e.released_at) as at from exam_pool_items pi join exams e on e.id = pi.exam_id
+    where e.status = 'released' and pi.source_id = any(${ids}) group by pi.source_id` : [];
+  const lastUsed = new Map<string, number>(used.map((r) => [r.source_id, new Date(r.at).getTime()]));
+  const items = qs.filter((q) => (q.type === 'mcq' ? (om.get(q.id)?.length === 4 && om.get(q.id)!.filter((o: any) => o.is_correct).length === 1) : sm.get(q.id)?.length === 4))
     .map((q) => ({
-      source_id: q.id, topic_id: q.topic_id, level: q.level, type: q.type,
+      source_id: q.id as string, family: (q.variant_of || q.id) as string, code: q.code as string, topic_id: q.topic_id as number, level: q.level as string, type: q.type as string,
       snapshot: {
         code: q.code, type: q.type, content: q.content, explanation: q.explanation, topic_id: q.topic_id, topic_name: q.topic_name, level: q.level, difficulty: q.difficulty, version: q.version,
         options: q.type === 'mcq' ? om.get(q.id)!.map((o: any) => ({ label: o.label, content: o.content, is_correct: o.is_correct })) : undefined,
         statements: q.type === 'tf' ? sm.get(q.id)!.map((s: any) => ({ label: s.label, content: s.content, is_true: s.is_true, explanation: s.explanation })) : undefined,
       },
-    })) as (PoolItem & { type: string })[];
+    }));
+  return pickVersions(items, lastUsed) as (PoolItem & { type: string; versions: number })[];
 }
 
 async function currentSqlTasks(sqlx: Tx | ReturnType<typeof db>, setIds: number[]) {
@@ -141,8 +159,9 @@ export async function checkFeasibility(cfg: { matrix: Matrix; allowed_database_s
     const items = bank.filter((b: any) => b.type === type);
     const { shortages } = allocateRows(rows, items, new Map());
     for (const s of shortages) problems.push(`Thiếu câu ${name} [${describe(s.row)}]: cần ${s.need}, ngân hàng chỉ còn ${s.have} câu phù hợp (sau khi trừ các câu đã dùng cho hàng khác của ma trận).`);
-    const poolSize = items.filter((it) => rows.some((r) => rowMatches(r, it))).length;
-    info.push(`Phần ${name}: ${countOf(rows)} câu/đề, kho phù hợp ${poolSize} câu.`);
+    const pool = items.filter((it) => rows.some((r) => rowMatches(r, it)));
+    const multi = pool.filter((it: any) => it.versions > 1).length;
+    info.push(`Phần ${name}: ${countOf(rows)} câu/đề, kho phù hợp ${pool.length} câu.${multi ? ` ${multi} câu có nhiều phiên bản, đề sẽ lấy phiên bản chưa ra hoặc ra lâu nhất.` : ''}`);
   }
   const eligibleSetIds: number[] = [];
   if (nS) {
@@ -244,7 +263,9 @@ export async function generateAttempt(tx: Tx, exam: any, cfg: any, userId: strin
     rows.push({ section: 'mcq', position: i + 1, source_id: p.source_id, points: ptM, snapshot: p.snapshot, display: { content: p.snapshot.content, options: opts } });
   });
   tfList.forEach((p, i) => {
-    rows.push({ section: 'tf', position: i + 1, source_id: p.source_id, points: ptT, snapshot: p.snapshot, display: { content: p.snapshot.content, statements: p.snapshot.statements.map((s: any) => ({ id: s.label, text: s.content })) } });
+    // Đảo thứ tự nhận định rồi gắn lại nhãn a–d ngay trong bản chụp, để chấm bài và xem lại đều khớp với đề của học sinh.
+    const statements = cfg.shuffle_options ? shuffle(p.snapshot.statements as any[]).map((s, k) => ({ ...s, label: 'abcd'[k] })) : p.snapshot.statements;
+    rows.push({ section: 'tf', position: i + 1, source_id: p.source_id, points: ptT, snapshot: { ...p.snapshot, statements }, display: { content: p.snapshot.content, statements: statements.map((s: any) => ({ id: s.label, text: s.content })) } });
   });
   sqlPicked.forEach((p, i) => {
     rows.push({ section: 'sql', position: i + 1, source_id: p.source_id, points: ptS, snapshot: p.snapshot, display: { title: p.snapshot.title, prompt: p.snapshot.prompt, skill: p.snapshot.skill } });

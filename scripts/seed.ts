@@ -8,7 +8,7 @@ import './env.js';
 import { db, closeDb } from '../server/db.js';
 import { TOPICS } from '../content/questions/topics.js';
 import { LESSONS, lessonOf } from '../content/questions/lessons.js';
-import { ALL_MCQ, ALL_TF } from '../content/questions/index.js';
+import { ALL_MCQ, ALL_TF, ALL_VARIANTS } from '../content/questions/index.js';
 import { ALL_DATABASES } from '../content/databases/index.js';
 import { buildDatasets, diagram, schemaSql, type DbDef, type TaskDef } from '../content/lib/dbdef.js';
 import { verifyReference, type Dataset, type Skill } from '../server/sql/grader.js';
@@ -58,6 +58,29 @@ for (const { code, q } of ALL_TF()) {
   for (let i = 0; i < 4; i++) await sql`insert into true_false_statements(question_id, label, content, is_true, explanation) values (${row.id}, ${TF_LABELS[i]}, ${sts[i][0]}, ${sts[i][1]}, ${sts[i][2]})`;
 }
 console.log(`  thêm mới ${added} câu`);
+
+console.log('→ Phiên bản khác của câu hỏi');
+{
+  const variants = ALL_VARIANTS();
+  const codes = variants.map((v) => v.code);
+  // Phiên bản giáo viên đã xóa thì không thêm lại.
+  const skip = new Set((await sql`select code from questions where code = any(${codes})
+    union select target from activity_logs where action = 'question.delete' and target = any(${codes})`).map((r) => r.code));
+  const parents = new Map((await sql`select id, code, topic_id, level, difficulty, status from questions where code = any(${variants.map((v) => v.parent)})`).map((r) => [r.code, r]));
+  added = 0;
+  await sql.begin(async (tx) => {
+    for (const v of variants) {
+      const p = parents.get(v.parent);
+      if (!p || skip.has(v.code)) continue;
+      const [row] = await tx`insert into questions(code, type, topic_id, level, difficulty, content, explanation, status, source, variant_of)
+        values (${v.code}, ${v.type}, ${p.topic_id}, ${p.level}, ${p.difficulty}, ${v.q[2]}, ${v.type === 'mcq' ? v.q[5] : null}, ${p.status}, 'seed', ${p.id}) returning id`;
+      if (v.type === 'mcq') await tx`insert into question_options ${tx(v.q[3].map((content, i) => ({ question_id: row.id, label: LABELS[i], content, is_correct: i === v.q[4] })))}`;
+      else await tx`insert into true_false_statements ${tx(v.q[3].map(([content, is_true, explanation], i) => ({ question_id: row.id, label: TF_LABELS[i], content, is_true, explanation })))}`;
+      added++;
+    }
+  });
+  console.log(`  thêm mới ${added} phiên bản`);
+}
 
 console.log('→ Bộ CSDL thực hành và câu hỏi SQL');
 const sqlTopic = topicId.get('B14')!;

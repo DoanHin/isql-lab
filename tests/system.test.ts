@@ -519,6 +519,71 @@ run('iSQL Lab – kiểm thử quy trình', () => {
     expect((await b.c.post(`/exams/${ok.data.id}/start`, {})).status).toBe(200);
   });
 
+  it('Đề sau lấy phiên bản khác của cùng câu hỏi; phiên bản không lọt vào luyện tập', async () => {
+    const roots = await sql()`select id from questions where code in ('DS-T14-004', 'TN-T17-011', 'TN-T17-013')`;
+    expect(roots.length).toBe(3);
+    const meta = (await admin.get('/admin/exam-meta')).data;
+    const t = (code: string) => meta.topics.find((x: any) => x.code === code);
+    // số câu trong ma trận chỉ đếm câu gốc
+    expect(t('B03').tf_lv.VD).toBe(1);
+    const now = Date.now();
+    const make = async (title: string) => {
+      const r = await admin.post('/admin/exams', {
+        title, kind: 'regular', open_at: new Date(now - 60_000).toISOString(), close_at: new Date(now + 3600_000).toISOString(),
+        duration_minutes: 45, max_attempts: 1, total_points: 10, class_ids: [classId],
+        config: { matrix: { mcq: [{ topicIds: [t('B07').id], level: 'VD', count: 2 }], tf: [{ topicIds: [t('B03').id], level: 'VD', count: 1 }], sql: { slots: [] } }, mcq_points: 5, tf_points: 5, sql_points: 0 },
+      });
+      const rel = await admin.post(`/admin/exams/${r.data.id}/release`);
+      expect(rel.status, JSON.stringify(rel.data)).toBe(200);
+      const pool = await sql()`select snapshot->>'code' as code from exam_pool_items where exam_id = ${r.data.id} order by 1`;
+      return { id: r.data.id, codes: pool.map((x: any) => x.code) as string[] };
+    };
+    // các đề ở bài kiểm thử trước đã rút một số câu nên xóa lịch sử của nhóm câu này để kết quả xác định
+    await sql()`delete from exam_pool_items where source_id in (select id from questions where id = any(${roots.map((r: any) => r.id)}) or variant_of = any(${roots.map((r: any) => r.id)}))`;
+    const exams = [await make('Lớp A'), await make('Lớp B'), await make('Lớp C')];
+    for (const e of exams) expect(e.codes.length).toBe(3); // mỗi câu gốc đúng một phiên bản
+    const tf = exams.map((e) => e.codes.find((c) => c.startsWith('DS-T14-004')));
+    expect(new Set(tf).size).toBe(3);
+    const [a, b, c] = exams.map((e) => e.codes.filter((x) => x.startsWith('TN-')).join());
+    expect(a).not.toBe(b); expect(b).not.toBe(c); expect(a).toBe(c);
+
+    // đáp án đúng/sai vẫn khớp sau khi đảo thứ tự ý
+    const st = await students[0].post(`/exams/${exams[0].id}/start`, { acceptRules: true });
+    expect(st.status, JSON.stringify(st.data)).toBe(200);
+    const rows = await sql()`select aq.id, aq.display, aq.snapshot, a.id as attempt_id from attempt_questions aq join exam_attempts a on a.id = aq.attempt_id where a.exam_id = ${exams[0].id} and aq.section = 'tf'`;
+    const bank = new Map((await sql()`select s.content, s.is_true from true_false_statements s join questions q on q.id = s.question_id where q.code like 'DS-T14-004%'`).map((x: any) => [x.content, x.is_true]));
+    expect(rows[0].display.statements.map((s: any) => s.id)).toEqual(['a', 'b', 'c', 'd']);
+    rows[0].display.statements.forEach((s: any, i: number) => {
+      expect(rows[0].snapshot.statements[i]).toMatchObject({ label: s.id, content: s.text, is_true: bank.get(s.text) });
+    });
+    await admin.post(`/admin/attempts/${rows[0].attempt_id}/force-submit`, { reason: 'kiểm thử' });
+
+    // luyện tập chỉ dùng câu gốc
+    await admin.put('/admin/settings', { practice: { mcq_open: true, tf_open: true, mcq_count: 50, tf_count: 50 } });
+    for (const kind of ['mcq', 'tf']) {
+      const p = await students[0].post('/practice/start', { kind, topicIds: [t('B03').id] });
+      expect(p.data.questions.length).toBeGreaterThan(0);
+      expect(p.data.questions.filter((q: any) => /-V\d+$/.test(q.code))).toEqual([]);
+    }
+
+    // giáo viên tự tạo thêm phiên bản: bản nháp, mã kế tiếp, gắn với câu gốc
+    const id = roots[0].id;
+    const v = await admin.post(`/admin/questions/${id}/variant`);
+    expect(v.data.code).toMatch(/-V\d$/);
+    const [saved] = await sql()`select status, variant_of from questions where id = ${v.data.id}`;
+    expect(saved).toMatchObject({ status: 'draft', variant_of: id });
+    expect((await admin.get('/admin/questions?versions=1')).data.total).toBe(246);
+  });
+
+  it('Chưa chạy migration phiên bản câu hỏi thì hệ thống vẫn hoạt động', async () => {
+    await sql()`alter table questions rename column variant_of to variant_of_tam`;
+    try {
+      for (const p of ['/admin/exam-meta', '/admin/dashboard', '/admin/questions']) expect((await admin.get(p)).status, p).toBe(200);
+      expect((await students[0].post('/practice/start', { kind: 'mcq' })).status).toBe(200);
+      expect((await admin.post(`/admin/exams/${examId}/check`)).data.ok).toBe(true);
+    } finally { await sql()`alter table questions rename column variant_of_tam to variant_of`; }
+  });
+
   it('Camera: bật/tắt cho cả đề và từng học sinh, báo giáo viên, không trừ điểm', async () => {
     const [att] = await sql()`select a.id, a.exam_id, a.user_id from exam_attempts a join users u on u.id = a.user_id where u.username = 'gio_a'`;
     const [other] = await sql()`select id from users where username = 'gio_b'`;

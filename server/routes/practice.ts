@@ -21,8 +21,8 @@ route('GET', '/practice/settings', 'student', async () => {
 
 route('GET', '/practice/topics', 'student', async () => {
   return db()`select t.id, t.code, t.name, t.description, t.chapter,
-    (select count(*)::int from questions q where q.topic_id = t.id and q.type = 'mcq' and q.status = 'active') as mcq_count,
-    (select count(*)::int from questions q where q.topic_id = t.id and q.type = 'tf' and q.status = 'active') as tf_count
+    (select count(*)::int from questions q where q.topic_id = t.id and q.type = 'mcq' and q.status = 'active' and to_jsonb(q)->>'variant_of' is null) as mcq_count,
+    (select count(*)::int from questions q where q.topic_id = t.id and q.type = 'tf' and q.status = 'active' and to_jsonb(q)->>'variant_of' is null) as tf_count
     from topics t where t.is_active order by t.sort_order, t.id`;
 });
 
@@ -41,7 +41,7 @@ route('POST', '/practice/start', 'student', async (ctx) => {
     select q.id, q.code, q.content, q.level, t.name as topic_name,
       (select count(*) from practice_answers pa where pa.question_id = q.id and pa.user_id = ${ctx.user!.id}) as seen
     from questions q join topics t on t.id = q.topic_id
-    where q.type = ${kind} and q.status = 'active' and t.is_active
+    where q.type = ${kind} and q.status = 'active' and t.is_active and to_jsonb(q)->>'variant_of' is null
       ${topicIds.length ? db()`and q.topic_id = any(${topicIds})` : db()``}
       ${level ? db()`and q.level = ${level}` : db()``}
     order by seen asc, random() limit ${count}`;
@@ -183,7 +183,7 @@ route('GET', '/student/home', 'student', async (ctx) => {
       (select count(distinct sql_task_id)::int from practice_answers where user_id = ${uid} and is_correct and sql_task_id is not null) as sql_solved,
       (select count(*)::int from practice_answers where user_id = ${uid} and sql_task_id is not null) as sql_checks,
       (select count(*)::int from sql_tasks st join database_sets ds on ds.id = st.database_set_id where st.status = 'active' and ds.status = 'active' and ds.practice_open) as sql_total,
-      (select count(*)::int from questions q join topics t on t.id = q.topic_id where q.status = 'active' and t.is_active) as q_total,
+      (select count(*)::int from questions q join topics t on t.id = q.topic_id where q.status = 'active' and t.is_active and to_jsonb(q)->>'variant_of' is null) as q_total,
       (select count(distinct question_id)::int from practice_answers where user_id = ${uid} and question_id is not null) as q_done`;
   const exams = await db()`select e.title, a.final_score, e.total_points, a.submitted_at from exam_attempts a join exams e on e.id = a.exam_id
     where a.user_id = ${uid} and a.status <> 'in_progress' and e.results_published order by a.submitted_at desc limit 5`;

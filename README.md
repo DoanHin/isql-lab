@@ -137,6 +137,7 @@ git push -u origin main
 - `content/questions/mcqN.ts`, `tfN.ts`: các đợt câu hỏi. Thêm đợt mới **vào cuối** `MCQ_BATCHES`/`TF_BATCHES` trong `content/questions/index.ts` để giữ nguyên mã câu cũ, rồi chạy `npm run validate:content` và `npm run db:seed`.
 - `content/databases/part1–4.ts`: 20 bộ CSDL (cấu trúc, dữ liệu, 15 bài có đáp án). Bộ dữ liệu ẩn sinh tự động, cố định theo mã bộ CSDL.
 - `content/databases/bo-sung-where-join.ts`: 6 bài bổ sung cho mỗi bộ (3 WHERE, 3 INNER JOIN). Thêm bài mới **vào cuối** danh sách của bộ rồi chạy `npm run validate:content` và `npm run db:seed`; bộ CSDL đã có trên hệ thống cũng nhận được bài mới.
+- **Phiên bản khác của câu hỏi** (`content/questions/bien-the-mcq.ts`, `bien-the-tf.ts`): cùng kiến thức với câu gốc nhưng khác ý hỏi, khác đáp án; mã dạng `TN-T01-003-V2`. Khi phát hành, mỗi câu chỉ góp một phiên bản vào đề: phiên bản chưa ra ở đề nào hoặc ra lâu nhất. Vì vậy nên tạo **mỗi lớp một đề**. Phiên bản khác không xuất hiện trong phần luyện tập và không tính vào số câu của ngân hàng. Giáo viên tự thêm bằng nút “Tạo phiên bản khác” trong Ngân hàng câu hỏi.
 - `npm run validate:content`: kiểm tra mọi câu hỏi (đủ 4 phương án, không trùng, có giải thích…) và chạy đáp án của 420 bài SQL trên mọi bộ dữ liệu.
 - Giáo viên có thể nhập câu hỏi qua giao diện (Excel theo tệp mẫu, hoặc JSON) và thêm bộ CSDL bằng tệp `.sql` (chỉ CREATE TABLE + INSERT INTO). Câu SQL mới chỉ được dùng sau khi **kiểm chứng đáp án** thành công; chưa kiểm chứng sẽ ở trạng thái bản nháp và không vào đề chính thức.
 

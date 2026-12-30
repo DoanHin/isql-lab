@@ -12,15 +12,17 @@ const SKILLS: Skill[] = ['select', 'where', 'where_combo', 'order_by', 'join', '
 // =================== NGÂN HÀNG CÂU HỎI ===================
 route('GET', '/admin/questions', 'admin', async (ctx) => {
   const qp = ctx.query;
-  const type = qp.get('type'); const topic = Number(qp.get('topicId') || 0); const level = qp.get('level'); const status = qp.get('status');
+  const type = qp.get('type'); const topic = Number(qp.get('topicId') || 0); const level = qp.get('level'); const status = qp.get('status'); const versions = qp.get('versions') === '1';
   const q = (qp.get('q') || '').trim().toLowerCase();
   const page = Math.max(1, Number(qp.get('page') || 1)); const size = Math.min(100, Math.max(10, Number(qp.get('size') || 30)));
   const where = db()`where true
     ${type ? db()`and q.type = ${type}` : db()``} ${topic ? db()`and q.topic_id = ${topic}` : db()``}
     ${level ? db()`and q.level = ${level}` : db()``} ${status ? db()`and q.status = ${status}` : db()``}
+    ${versions ? db()`and to_jsonb(q)->>'variant_of' is not null` : db()``}
     ${q ? db()`and (lower(q.content) like ${'%' + q + '%'} or lower(q.code) like ${'%' + q + '%'})` : db()``}`;
   const [{ total }] = await db()`select count(*)::int as total from questions q ${where}`;
-  const rows = await db()`select q.id, q.code, q.type, q.level, q.status, q.content, q.updated_at, t.name as topic_name, q.topic_id,
+  const rows = await db()`select q.id, q.code, q.type, q.level, q.status, q.content, q.updated_at, t.name as topic_name, q.topic_id, to_jsonb(q)->>'variant_of' as variant_of,
+      (select count(*)::int from questions v where to_jsonb(v)->>'variant_of' = q.id::text) as variants,
       (select count(*)::int from practice_answers pa where pa.question_id = q.id) as p_total,
       (select count(*)::int from practice_answers pa where pa.question_id = q.id and pa.is_correct) as p_correct,
       (select count(*)::int from attempt_questions aq join grading_results g on g.attempt_question_id = aq.id where aq.source_id = q.id) as e_total,
@@ -68,8 +70,8 @@ async function nextCode(tx: Tx, type: string, topicId: number) {
   return prefix + String((r.m || 0) + 1).padStart(3, '0');
 }
 
-async function insertQuestion(tx: Tx, q: QInput, source = 'admin') {
-  const code = await nextCode(tx, q.type, q.topic_id);
+async function insertQuestion(tx: Tx, q: QInput, source = 'admin', fixedCode?: string) {
+  const code = fixedCode ?? await nextCode(tx, q.type, q.topic_id);
   const diff = q.level === 'NB' ? 1 : q.level === 'TH' ? 2 : 3;
   const [row] = await tx`insert into questions(code, type, topic_id, level, difficulty, content, explanation, status, source)
     values (${code}, ${q.type}, ${q.topic_id}, ${q.level}, ${diff}, ${q.content}, ${q.explanation || null}, ${q.status}, ${source}) returning id, code`;
@@ -110,6 +112,27 @@ route('POST', '/admin/questions/:id/duplicate', 'admin', async (ctx) => {
   const statements = await db()`select label, content, is_true, explanation from true_false_statements where question_id = ${id} order by label`;
   const row = await db().begin((tx) => insertQuestion(tx, { type: q.type, topic_id: q.topic_id, level: q.level, content: q.content + ' (bản sao)', explanation: q.explanation, status: 'draft', options, statements } as any));
   await logActivity(ctx, 'question.duplicate', `${q.code} → ${row.code}`);
+  return row;
+});
+
+/** Tạo phiên bản khác của một câu: chép nội dung câu đang chọn thành bản nháp để giáo viên sửa ý hỏi và đáp án. */
+route('POST', '/admin/questions/:id/variant', 'admin', async (ctx) => {
+  const id = uuid(ctx.params.id);
+  const [q] = await db()`select q.*, to_jsonb(q)->>'variant_of' as parent_id from questions q where id = ${id}`;
+  if (!q) throw new HttpError(404, 'Không tìm thấy câu hỏi.');
+  if (!('variant_of' in q)) throw new HttpError(503, 'CSDL chưa được cập nhật để dùng phiên bản câu hỏi. Hãy chạy "Khởi tạo CSDL" trên GitHub.');
+  const options = await db()`select label, content, is_correct from question_options where question_id = ${id} order by label`;
+  const statements = await db()`select label, content, is_true, explanation from true_false_statements where question_id = ${id} order by label`;
+  const row = await db().begin(async (tx) => {
+    // khóa câu gốc để hai lần bấm liên tiếp không cấp trùng mã
+    const [root] = await tx`select id, code from questions where id = ${q.parent_id || id} for update`;
+    const taken = await tx`select code from questions where code like ${root.code + '-V%'}`;
+    const n = Math.max(1, ...taken.map((r) => Number(/-V(\d+)$/.exec(r.code)?.[1] || 1))) + 1;
+    const r = await insertQuestion(tx, { type: q.type, topic_id: q.topic_id, level: q.level, content: q.content, explanation: q.explanation, status: 'draft', options, statements } as any, 'admin', `${root.code}-V${n}`);
+    await tx`update questions set variant_of = ${root.id} where id = ${r.id}`;
+    return r;
+  });
+  await logActivity(ctx, 'question.variant', `${q.code} → ${row.code}`);
   return row;
 });
 
